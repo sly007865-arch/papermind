@@ -58,6 +58,31 @@ REVIEW_SYSTEM_PROMPT = """你是一个专业的学术论文分析助手。请分
 - 每个模块用【模块名】开头
 - 内容紧凑，去除冗余信息"""
 
+# 综述型论文模块列表
+REVIEW_MODULES = ["核心主题", "发展脉络", "当前挑战", "未来展望"]
+
+# 研究型论文模块列表
+RESEARCH_MODULES = ["摘要", "引言", "创新点", "实验步骤", "实验结果", "结论"]
+
+
+def find_module_in_content(content: str, module_list: list, current_idx: int) -> tuple:
+    """
+    在内容中查找预设模块
+    返回 (是否找到新模块, 新模块名, 新模块索引, 模块名出现位置)
+    """
+    for i in range(current_idx + 1, len(module_list)):
+        module = module_list[i]
+        # 匹配 【模块名】 或 模块名 + 标点/换行
+        if f"【{module}】" in content or f"【{module}】" in content:
+            pos = content.find(f"【{module}】")
+            return True, module, i, pos
+        # 也匹配 "1. 核心主题" 这种格式
+        if content.find(f"{i+1}. {module}") >= 0:
+            pos = content.find(f"{i+1}. {module}")
+            return True, module, i, pos
+    return False, None, current_idx, -1
+
+
 # 问答 Prompt
 QA_SYSTEM_PROMPT = """你是一个专业的学术论文分析助手。基于以下论文内容，回答用户的问题。
 请用中文回答，语言简洁专业。如果问题超出论文内容范围，请说明"该问题在论文中未涉及"。
@@ -117,17 +142,30 @@ async def stream_judge_type(text: str, api_key: str):
 async def stream_analyze(text: str, paper_type: str, api_key: str):
     """
     流式分析论文内容
-
-    Args:
-        text: 论文全文
-        paper_type: 文献类型 (research/review)
-        api_key: Minimax API Key
-
-    Yields:
-        SSE 格式的数据
+    使用预设模块列表，按预设顺序分配内容
     """
+    print(f"[stream_analyze] Starting... paper_type={paper_type}, text_length={len(text)}")
     truncated = truncate_text(text)
     system_prompt = RESEARCH_SYSTEM_PROMPT if paper_type == "research" else REVIEW_SYSTEM_PROMPT
+
+    # 获取预设模块列表
+    module_list = RESEARCH_MODULES if paper_type == "research" else REVIEW_MODULES
+    # 生成所有可能的标题模式（用于清理正文）
+    title_patterns = []
+    for i, module in enumerate(module_list):
+        title_patterns.extend([
+            f"【{module}】",
+            f"【{module}】\n",
+            f"## {module}",
+            f"## {module}\n",
+            f"# {module}",
+            f"# {module}\n",
+            f"{i+1}. {module}",
+            f"{i+1}. {module}\n",
+            f"{module}：",  # 模块名+冒号
+            f"{module}:",  # 模块名+英文冒号
+        ])
+    print(f"[stream_analyze] Using modules: {module_list}")
 
     async with httpx.AsyncClient(timeout=120.0) as client:
         async with client.stream("POST", MINIMAX_API_URL,
@@ -144,42 +182,98 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                 ]
             }
         ) as response:
-            current_module = None
-            module_content = ""
+            print(f"[stream_analyze] Response status: {response.status_code}")
+            current_module_idx = 0  # 从第一个模块开始
+            current_module = module_list[0]
+            module_contents = {m: "" for m in module_list}  # 各模块内容
+            pending_content = ""  # 待分配内容
+
+            # 首先发送第一个模块标题
+            print(f"[stream_analyze] Initial module: {current_module}")
+            yield f"data: {json.dumps({'type': 'module', 'content': current_module}, ensure_ascii=False)}\n\n"
 
             async for line in response.aiter_lines():
-                if line.startswith("data:"):
-                    data = line[5:].strip()
-                    if data and data != "[DONE]":
-                        try:
+                if not line:
+                    continue
+                try:
+                    if line.startswith("data:"):
+                        data = line[5:].strip()
+                        if data and data != "[DONE]":
                             json_data = json.loads(data)
                             if json_data.get("choices"):
                                 delta = json_data["choices"][0].get("delta", {})
                                 if delta.get("content"):
                                     content = delta["content"]
+                                    print(f"[stream_analyze] chunk: {content[:60]}...")
 
-                                    # 检测模块标题
-                                    if content.startswith("【") and "】" in content:
-                                        # 发送之前的模块内容
-                                        if current_module and module_content:
-                                            yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': module_content})}\n\n"
+                                    # 处理每个chunk：检测模块标记，并分配内容
+                                    remaining = content
+                                    while remaining:
+                                        # 查找下一个模块标记（支持多种格式）
+                                        next_module_idx = -1
+                                        next_module_name = None
+                                        next_pos = len(remaining)
+                                        next_marker_len = 0
 
-                                        # 解析新模块
-                                        start = content.index("【")
-                                        end = content.index("】")
-                                        current_module = content[start+1:end]
-                                        module_content = content[end+1:]
+                                        # 支持的标记格式
+                                        for i in range(current_module_idx + 1, len(module_list)):
+                                            module = module_list[i]
+                                            # 格式1: 【模块名】
+                                            marker1 = f"【{module}】"
+                                            # 格式2: ## 模块名 或 # 模块名
+                                            marker2 = f"## {module}"
+                                            marker2b = f"# {module}"
+                                            # 格式3: 1. 模块名 (数字编号)
+                                            marker3 = f"{i+1}. {module}"
 
-                                        yield f"data: {json.dumps({'type': 'module', 'content': current_module})}\n\n"
-                                    else:
-                                        module_content += content
+                                            for marker in [marker1, marker2, marker2b, marker3]:
+                                                pos = remaining.find(marker)
+                                                if pos != -1 and pos < next_pos:
+                                                    next_pos = pos
+                                                    next_module_idx = i
+                                                    next_module_name = module
+                                                    next_marker_len = len(marker)
+                                                    print(f"[stream_analyze] Found '{marker}' at pos {pos}")
+                                                    break
 
-                        except json.JSONDecodeError:
-                            continue
+                                        if next_module_idx > current_module_idx:
+                                            # 找到后续模块，当前模块结束
+                                            before_marker = remaining[:next_pos]
+                                            if before_marker:
+                                                # 清理标题模式
+                                                cleaned = before_marker
+                                                for pattern in title_patterns:
+                                                    cleaned = cleaned.replace(pattern, "")
+                                                cleaned = cleaned.strip()
+                                                if cleaned:
+                                                    module_contents[current_module] += cleaned + "\n"
+                                                    print(f"[stream_analyze] Assigned to {current_module}: {cleaned[:40]}...")
+                                            # 切换到新模块
+                                            current_module_idx = next_module_idx
+                                            current_module = next_module_name
+                                            print(f"[stream_analyze] Switch to module: {current_module}")
+                                            yield f"data: {json.dumps({'type': 'module', 'content': current_module}, ensure_ascii=False)}\n\n"
+                                            # 保留标记后的内容继续处理
+                                            remaining = remaining[next_pos + next_marker_len:]
+                                        else:
+                                            # 没有更多模块标记，内容累积到当前模块（清理标题）
+                                            cleaned = remaining
+                                            for pattern in title_patterns:
+                                                cleaned = cleaned.replace(pattern, "")
+                                            if cleaned.strip():
+                                                module_contents[current_module] += cleaned
+                                                print(f"[stream_analyze] Accumulate to {current_module}: {cleaned[:40]}...")
+                                            break
 
-    # 发送最后一个模块
-    if current_module and module_content:
-        yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': module_content})}\n\n"
+                except Exception as e:
+                    print(f"[stream_analyze] Error: {type(e).__name__}: {e}")
+                    continue
+
+    # 发送所有模块内容
+    for module in module_list:
+        if module_contents[module]:
+            print(f"[stream_analyze] Final send {module}: {module_contents[module][:40]}...")
+            yield f"data: {json.dumps({'type': 'content', 'module': module, 'content': module_contents[module]}, ensure_ascii=False)}\n\n"
 
     yield f"data: {json.dumps({'type': 'done'})}\n\n"
 

@@ -226,8 +226,10 @@ async def analyze(
             async for chunk in stream_analyze(text, paper_type, minimax_key):
                 yield chunk
         except Exception as e:
-            print(f"[Analyze] Error in content analysis: {e}")
-            yield f"data: {json.dumps({'type': 'error', 'content': f'内容分析失败: {str(e)}'})}\n\n"
+            print(f"[Analyze] Error in content analysis: {type(e).__name__}: {e}")
+            import traceback
+            traceback.print_exc()
+            yield f"data: {json.dumps({'type': 'error', 'content': f'内容分析失败: {type(e).__name__}: {str(e)}'})}\n\n"
 
     return StreamingResponse(
         event_generator(),
