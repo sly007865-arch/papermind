@@ -100,32 +100,45 @@ async def analyze(
         raise HTTPException(status_code=404, detail="文件不存在或已过期")
 
     text = parsed_texts[file_id]
+    print(f"[Analyze] Starting analysis for file_id: {file_id}")
 
     async def event_generator():
-        # Step 1: 判断文献类型（需要先完整获取类型）
-        paper_type = None
+        # Step 1: 判断文献类型
+        print("[Analyze] Step 1: Judging paper type...")
+        paper_type = "research"  # 默认值
         type_content = ""
 
-        async for chunk in stream_judge_type(text, minimax_key):
-            yield chunk
-            # 收集类型判断的内容
-            if '"type"' in chunk and '"content"' in chunk:
-                try:
-                    data = json.loads(chunk.replace("data: ", ""))
-                    if data.get("type") == "type":
-                        type_content = data.get("content", "").strip().lower()
-                except:
-                    pass
+        try:
+            async for chunk in stream_judge_type(text, minimax_key):
+                yield chunk
+                # 收集类型判断的内容
+                if '"type"' in chunk and '"content"' in chunk:
+                    try:
+                        data = json.loads(chunk.replace("data: ", ""))
+                        if data.get("type") == "type":
+                            type_content = data.get("content", "").strip().lower()
+                            print(f"[Analyze] Type content: {type_content}")
+                    except:
+                        pass
 
-        # 确定论文类型
-        if "review" in type_content:
-            paper_type = "review"
-        else:
-            paper_type = "research"  # 默认值
+            # 确定论文类型
+            if "review" in type_content:
+                paper_type = "review"
+            print(f"[Analyze] Final paper type: {paper_type}")
+
+        except Exception as e:
+            print(f"[Analyze] Error in type judgment: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'content': f'类型判断失败: {str(e)}'})}\n\n"
+            return
 
         # Step 2: 流式分析内容
-        async for chunk in stream_analyze(text, paper_type, minimax_key):
-            yield chunk
+        print("[Analyze] Step 2: Starting content analysis...")
+        try:
+            async for chunk in stream_analyze(text, paper_type, minimax_key):
+                yield chunk
+        except Exception as e:
+            print(f"[Analyze] Error in content analysis: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'content': f'内容分析失败: {str(e)}'})}\n\n"
 
     return StreamingResponse(
         event_generator(),

@@ -3,7 +3,6 @@ Minimax M2.7 大模型调用模块
 """
 import httpx
 import json
-import asyncio
 
 MINIMAX_API_URL = "https://api.minimax.chat/v1/text/chatcompletion_v2"
 MINIMAX_MODEL = "MiniMax-M2"
@@ -81,39 +80,38 @@ async def stream_judge_type(text: str, api_key: str):
     truncated = truncate_text(text[:2000])
 
     async with httpx.AsyncClient(timeout=60.0) as client:
-        try:
-            async with client.stream("POST", MINIMAX_API_URL,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": MINIMAX_MODEL,
-                    "stream": True,
-                    "messages": [
-                        {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
-                        {"role": "user", "content": f"论文内容：\n{truncated}"}
-                    ]
-                }
-            ) as response:
-                full_content = ""
-                async for line in response.aiter_lines():
-                    if line.startswith("data:"):
-                        data = line[5:].strip()
-                        if data and data != "[DONE]":
-                            try:
-                                json_data = json.loads(data)
-                                if json_data.get("choices"):
-                                    delta = json_data["choices"][0].get("delta", {})
-                                    if delta.get("content"):
-                                        full_content += delta["content"]
-                            except json.JSONDecodeError:
-                                continue
+        async with client.stream("POST", MINIMAX_API_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": MINIMAX_MODEL,
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+                    {"role": "user", "content": f"论文内容：\n{truncated}"}
+                ]
+            }
+        ) as response:
+            full_content = ""
+            async for line in response.aiter_lines():
+                if line.startswith("data:"):
+                    data = line[5:].strip()
+                    if data and data != "[DONE]":
+                        try:
+                            json_data = json.loads(data)
+                            if json_data.get("choices"):
+                                delta = json_data["choices"][0].get("delta", {})
+                                if delta.get("content"):
+                                    full_content += delta["content"]
+                                    # 实时发送
+                                    yield f"data: {json.dumps({'type': 'log', 'content': delta['content']})}\n\n"
+                        except json.JSONDecodeError:
+                            continue
 
-                yield f"data: {json.dumps({'type': 'type', 'content': full_content.strip()})}\n\n"
-
-        except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'content': str(e)})}\n\n"
+    # 最终返回类型
+    yield f"data: {json.dumps({'type': 'type', 'content': full_content.strip()})}\n\n"
 
 
 async def stream_analyze(text: str, paper_type: str, api_key: str):
@@ -132,62 +130,58 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
     system_prompt = RESEARCH_SYSTEM_PROMPT if paper_type == "research" else REVIEW_SYSTEM_PROMPT
 
     async with httpx.AsyncClient(timeout=120.0) as client:
-        try:
-            async with client.stream("POST", MINIMAX_API_URL,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": MINIMAX_MODEL,
-                    "stream": True,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": f"论文内容：\n{truncated}"}
-                    ]
-                }
-            ) as response:
-                current_module = None
-                module_content = ""
+        async with client.stream("POST", MINIMAX_API_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": MINIMAX_MODEL,
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": f"论文内容：\n{truncated}"}
+                ]
+            }
+        ) as response:
+            current_module = None
+            module_content = ""
 
-                async for line in response.aiter_lines():
-                    if line.startswith("data:"):
-                        data = line[5:].strip()
-                        if data and data != "[DONE]":
-                            try:
-                                json_data = json.loads(data)
-                                if json_data.get("choices"):
-                                    delta = json_data["choices"][0].get("delta", {})
-                                    if delta.get("content"):
-                                        content = delta["content"]
+            async for line in response.aiter_lines():
+                if line.startswith("data:"):
+                    data = line[5:].strip()
+                    if data and data != "[DONE]":
+                        try:
+                            json_data = json.loads(data)
+                            if json_data.get("choices"):
+                                delta = json_data["choices"][0].get("delta", {})
+                                if delta.get("content"):
+                                    content = delta["content"]
 
-                                        # 检测模块标题
-                                        if content.startswith("【") and "】" in content:
-                                            # 发送之前的模块内容
-                                            if current_module and module_content:
-                                                yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': module_content})}\n\n"
+                                    # 检测模块标题
+                                    if content.startswith("【") and "】" in content:
+                                        # 发送之前的模块内容
+                                        if current_module and module_content:
+                                            yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': module_content})}\n\n"
 
-                                            # 解析新模块
-                                            start = content.index("【")
-                                            end = content.index("】")
-                                            current_module = content[start+1:end]
-                                            module_content = content[end+1:]
+                                        # 解析新模块
+                                        start = content.index("【")
+                                        end = content.index("】")
+                                        current_module = content[start+1:end]
+                                        module_content = content[end+1:]
 
-                                            yield f"data: {json.dumps({'type': 'module', 'content': current_module})}\n\n"
-                                        else:
-                                            module_content += content
+                                        yield f"data: {json.dumps({'type': 'module', 'content': current_module})}\n\n"
+                                    else:
+                                        module_content += content
 
-                            except json.JSONDecodeError:
-                                continue
+                        except json.JSONDecodeError:
+                            continue
 
-                # 发送最后一个模块
-                if current_module and module_content:
-                    yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': module_content})}\n\n"
+    # 发送最后一个模块
+    if current_module and module_content:
+        yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': module_content})}\n\n"
 
-                yield f"data: {json.dumps({'type': 'done'})}\n\n"
-
-        except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'content': str(e)})}\n\n"
+    yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
 
 async def stream_chat(text: str, question: str, chat_history: list, api_key: str):
@@ -201,7 +195,7 @@ async def stream_chat(text: str, question: str, chat_history: list, api_key: str
         api_key: Minimax API Key
 
     Yields:
-        SSE 格式的数据
+        文本内容
     """
     truncated = truncate_text(text)
 
@@ -219,30 +213,26 @@ async def stream_chat(text: str, question: str, chat_history: list, api_key: str
     messages.append({"role": "user", "content": question})
 
     async with httpx.AsyncClient(timeout=120.0) as client:
-        try:
-            async with client.stream("POST", MINIMAX_API_URL,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": MINIMAX_MODEL,
-                    "stream": True,
-                    "messages": messages
-                }
-            ) as response:
-                async for line in response.aiter_lines():
-                    if line.startswith("data:"):
-                        data = line[5:].strip()
-                        if data and data != "[DONE]":
-                            try:
-                                json_data = json.loads(data)
-                                if json_data.get("choices"):
-                                    delta = json_data["choices"][0].get("delta", {})
-                                    if delta.get("content"):
-                                        yield delta["content"]
-                            except json.JSONDecodeError:
-                                continue
-
-        except Exception as e:
-            yield f"错误：{str(e)}"
+        async with client.stream("POST", MINIMAX_API_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": MINIMAX_MODEL,
+                "stream": True,
+                "messages": messages
+            }
+        ) as response:
+            async for line in response.aiter_lines():
+                if line.startswith("data:"):
+                    data = line[5:].strip()
+                    if data and data != "[DONE]":
+                        try:
+                            json_data = json.loads(data)
+                            if json_data.get("choices"):
+                                delta = json_data["choices"][0].get("delta", {})
+                                if delta.get("content"):
+                                    yield delta["content"]
+                        except json.JSONDecodeError:
+                            continue
