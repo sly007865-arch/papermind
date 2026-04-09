@@ -167,8 +167,6 @@ function triggerFileInput() {
       <!-- Bottom actions -->
       <div class="mt-8 flex items-center justify-center gap-4">
         <button
-          @click="handleExport"
-          <button
           @click="handleNewUpload"
           class="flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-lg border border-gray-200 transition-colors"
         >
