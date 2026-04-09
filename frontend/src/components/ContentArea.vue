@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { FileText, Download, RefreshCw, CheckCircle, Loader } from 'lucide-vue-next'
+import { FileText, RefreshCw, CheckCircle, Loader } from 'lucide-vue-next'
 import UploadZone from './UploadZone.vue'
 import ModuleCard from './ModuleCard.vue'
 
@@ -31,7 +31,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['file-selected', 'export-pdf', 'new-upload', 'error'])
+const emit = defineEmits(['file-selected', 'new-upload', 'error'])
 
 const fileInput = ref(null)
 
@@ -64,10 +64,6 @@ const hasContent = computed(() => {
 
 function handleFileSelected(file) {
   emit('file-selected', file)
-}
-
-function handleExport() {
-  emit('export-pdf')
 }
 
 function handleNewUpload() {
@@ -172,13 +168,7 @@ function triggerFileInput() {
       <div class="mt-8 flex items-center justify-center gap-4">
         <button
           @click="handleExport"
-          :disabled="!hasContent || isAnalyzing"
-          class="flex items-center gap-2 px-5 py-2.5 bg-indigo-500 hover:bg-indigo-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors"
-        >
-          <Download class="w-4 h-4" />
-          导出 PDF
-        </button>
-        <button
+          <button
           @click="handleNewUpload"
           class="flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-lg border border-gray-200 transition-colors"
         >

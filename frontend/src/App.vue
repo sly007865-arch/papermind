@@ -262,37 +262,6 @@ async function handleSendMessage(text, setStreaming) {
     chatHistory.value.pop()
   }
 }
-
-async function handleExportPDF() {
-  const { default: jsPDF } = await import('jspdf')
-  const { default: html2canvas } = await import('html2canvas')
-
-  try {
-    const contentEl = document.getElementById('content-area')
-    if (!contentEl) {
-      error('导出失败：找不到内容区域')
-      return
-    }
-
-    const canvas = await html2canvas(contentEl, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: '#f9fafb'
-    })
-
-    const imgData = canvas.toDataURL('image/png')
-    const pdf = new jsPDF('p', 'mm', 'a4')
-    const pdfWidth = pdf.internal.pageSize.getWidth()
-    const pdfHeight = (canvas.height * pdfWidth) / canvas.width
-
-    pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight)
-    pdf.save(`${paperTitle.value}_分析报告.pdf`)
-
-    success('PDF 导出成功')
-  } catch (e) {
-    error('导出失败：' + e.message)
-  }
-}
 </script>
 
 <template>
@@ -332,8 +301,7 @@ async function handleExportPDF() {
           :paper-type="paperType"
           :streaming-module="streamingModule"
           @file-selected="handleFileSelected"
-          @export-pdf="handleExportPDF"
-          @new-upload="handleNewUpload"
+                    @new-upload="handleNewUpload"
           @error="error"
         />
       </div>
