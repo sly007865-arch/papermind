@@ -403,6 +403,8 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                                                 cleaned = cleaned.strip()
                                                 if cleaned:
                                                     module_contents[current_module] += cleaned + "\n"
+                                                    # 实时发送内容片段（前端累加显示）
+                                                    yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': cleaned + '\n'}, ensure_ascii=False)}\n\n"
                                                     print(f"[stream_analyze] Assigned to {current_module}: {cleaned[:40]}...")
                                             # 切换到新模块
                                             current_module_idx = next_module_idx
@@ -418,6 +420,8 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                                                 cleaned = cleaned.replace(pattern, "")
                                             if cleaned.strip():
                                                 module_contents[current_module] += cleaned
+                                                # 实时发送内容片段（前端累加显示）
+                                                yield f"data: {json.dumps({'type': 'content', 'module': current_module, 'content': cleaned}, ensure_ascii=False)}\n\n"
                                                 print(f"[stream_analyze] Accumulate to {current_module}: {cleaned[:40]}...")
                                             break
 
@@ -425,12 +429,8 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                     print(f"[stream_analyze] Error: {type(e).__name__}: {e}")
                     continue
 
-    # 发送所有模块内容
-    for module in module_list:
-        if module_contents[module]:
-            print(f"[stream_analyze] Final send {module}: {module_contents[module][:40]}...")
-            yield f"data: {json.dumps({'type': 'content', 'module': module, 'content': module_contents[module]}, ensure_ascii=False)}\n\n"
-
+    # 流式输出完成，发送 done 事件
+    print(f"[stream_analyze] Stream complete")
     yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
 
