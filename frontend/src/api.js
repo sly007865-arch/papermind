@@ -19,18 +19,26 @@ export function setLlamaKey(key) {
 import Dexie from 'dexie'
 
 const db = new Dexie('PaperMindDB')
+// 使用时间戳作为主键，避免 auto-increment 问题
 db.version(1).stores({
-  history: '++id, title, filename, type, date'
+  history: 'id, title, filename, type, date'
 })
 
 export { db }
 
 // 保存分析记录
 export async function saveHistoryRecord(record) {
-  return await db.history.add({
-    ...record,
+  const id = Date.now()
+  const validRecord = {
+    id,
+    title: String(record.title || '未命名'),
+    filename: String(record.filename || ''),
+    type: String(record.type || 'research'),
+    result: record.result || {},
+    chatHistory: record.chatHistory || [],
     date: new Date().toISOString()
-  })
+  }
+  return await db.history.add(validRecord)
 }
 
 // 获取所有历史记录（按时间倒序）

@@ -5,8 +5,8 @@ import UploadZone from './UploadZone.vue'
 import ModuleCard from './ModuleCard.vue'
 
 const props = defineProps({
-  currentRecord: {
-    type: Object,
+  currentRecordId: {
+    type: [String, Number],
     default: null
   },
   analysisResult: {

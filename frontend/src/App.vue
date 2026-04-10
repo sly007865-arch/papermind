@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, toRaw } from 'vue'
 import { Settings, FileText } from 'lucide-vue-next'
 import { getMinimaxKey, getLlamaKey, uploadPDF, streamAnalyze, saveHistoryRecord, db } from './api.js'
 import { useToast } from './composables/useToast.js'
@@ -131,13 +131,15 @@ async function handleFileSelected(file) {
         // Save to history
         if (paperTitle.value && paperType.value && analysisResult.value) {
           try {
-            await saveHistoryRecord({
+            // 转换为普通对象，避免 IndexedDB 无法克隆响应式代理
+            const record = {
               title: paperTitle.value,
               filename: file.name,
               type: paperType.value,
-              result: analysisResult.value,
+              result: JSON.parse(JSON.stringify(toRaw(analysisResult.value))),
               chatHistory: []
-            })
+            }
+            await saveHistoryRecord(record)
             historyRef.value?.loadHistory()
           } catch (e) {
             console.error('Failed to save history:', e)

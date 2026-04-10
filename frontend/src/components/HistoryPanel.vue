@@ -5,7 +5,7 @@ import { getHistoryRecords, deleteHistoryRecord } from '../api.js'
 
 const props = defineProps({
   currentRecordId: {
-    type: String,
+    type: [String, Number],
     default: null
   }
 })
