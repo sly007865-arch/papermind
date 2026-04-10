@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, toRaw } from 'vue'
 import { Settings, FileText } from 'lucide-vue-next'
-import { getMinimaxKey, getLlamaKey, uploadPDF, streamAnalyze, saveHistoryRecord, db } from './api.js'
+import { getMinimaxKey, getLlamaKey, uploadPDF, streamAnalyze, saveHistoryRecord, getParsedText } from './api.js'
 import { useToast } from './composables/useToast.js'
 import ToastContainer from './components/ToastContainer.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
@@ -34,6 +34,7 @@ let logTimer = null
 // Chat
 const chatHistory = ref([])
 const currentFileId = ref(null)
+const loadedParsedText = ref('')  // 从历史记录加载的解析文本
 
 // Computed
 const hasKeys = computed(() => {
@@ -131,13 +132,23 @@ async function handleFileSelected(file) {
         // Save to history
         if (paperTitle.value && paperType.value && analysisResult.value) {
           try {
+            // 获取解析文本
+            let parsedText = ''
+            try {
+              parsedText = await getParsedText(currentFileId.value)
+            } catch (e) {
+              console.error('Failed to get parsed text:', e)
+            }
+
             // 转换为普通对象，避免 IndexedDB 无法克隆响应式代理
             const record = {
               title: paperTitle.value,
               filename: file.name,
+              fileId: currentFileId.value,  // 保存 UUID
               type: paperType.value,
               result: JSON.parse(JSON.stringify(toRaw(analysisResult.value))),
-              chatHistory: []
+              chatHistory: [],
+              parsedText
             }
             await saveHistoryRecord(record)
             historyRef.value?.loadHistory()
@@ -172,7 +183,8 @@ async function handleSelectRecord(record) {
   paperType.value = record.type
   analysisResult.value = record.result
   chatHistory.value = record.chatHistory || []
-  currentFileId.value = record.filename
+  currentFileId.value = record.fileId || record.filename  // 优先使用 fileId (UUID)
+  loadedParsedText.value = record.parsedText || ''  // 保存解析文本
 
   isAnalyzing.value = false
   streamingModule.value = null
@@ -186,6 +198,7 @@ function handleNewUpload() {
   analysisResult.value = null
   chatHistory.value = []
   currentFileId.value = null
+  loadedParsedText.value = ''
   streamingModule.value = null
   rightPanelMode.value = 'idle'
 }
@@ -217,6 +230,10 @@ async function handleSendMessage(text, setStreaming) {
     formData.append('question', text)
     formData.append('chat_history', JSON.stringify(chatHistory.value.slice(1, -1)))
     formData.append('minimax_key', minimaxKey)
+    // 如果有从历史记录加载的解析文本，直接传递
+    if (loadedParsedText.value) {
+      formData.append('parsed_text', loadedParsedText.value)
+    }
 
     const response = await fetch('/api/chat', {
       method: 'POST',

@@ -24,6 +24,14 @@ db.version(1).stores({
   history: 'id, title, filename, type, date'
 })
 
+// v2: 添加 parsedText 和 fileId 字段
+db.version(2).stores({
+  history: 'id, title, filename, type, date, parsedText, fileId'
+}).upgrade(tx => {
+  // 旧版本数据不需要迁移，新字段默认为空
+  return tx.history.toCollection()
+})
+
 export { db }
 
 // 保存分析记录
@@ -36,7 +44,8 @@ export async function saveHistoryRecord(record) {
     type: String(record.type || 'research'),
     result: record.result || {},
     chatHistory: record.chatHistory || [],
-    date: new Date().toISOString()
+    date: new Date().toISOString(),
+    parsedText: record.parsedText || ''
   }
   return await db.history.add(validRecord)
 }
@@ -44,6 +53,21 @@ export async function saveHistoryRecord(record) {
 // 获取所有历史记录（按时间倒序）
 export async function getHistoryRecords() {
   return await db.history.orderBy('date').reverse().toArray()
+}
+
+// 获取单条历史记录
+export async function getHistoryRecord(id) {
+  return await db.history.get(id)
+}
+
+// 获取指定 file_id 的解析文本
+export async function getParsedText(fileId) {
+  const response = await fetch(`/api/parsed-text/${fileId}`)
+  if (!response.ok) {
+    throw new Error('获取解析文本失败')
+  }
+  const data = await response.json()
+  return data.text
 }
 
 // 删除历史记录

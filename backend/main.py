@@ -173,6 +173,17 @@ async def upload_pdf(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/parsed-text/{file_id}")
+async def get_parsed_text(file_id: str):
+    """
+    获取指定文件的解析文本（用于保存历史记录）
+    """
+    if file_id not in parsed_texts:
+        raise HTTPException(status_code=404, detail="文件不存在或已过期")
+
+    return {"text": parsed_texts[file_id]}
+
+
 @app.get("/api/analyze")
 async def analyze(
     file_id: str,
@@ -247,7 +258,8 @@ async def chat(
     file_id: str = Form(...),
     question: str = Form(...),
     chat_history: str = Form(...),
-    minimax_key: str = Form(...)
+    minimax_key: str = Form(...),
+    parsed_text: str = Form(None)  # 可选：直接传递解析文本（从历史记录加载时）
 ):
     """
     SSE 流式问答
@@ -257,11 +269,13 @@ async def chat(
         question: 用户问题
         chat_history: JSON 字符串的历史对话
         minimax_key: Minimax API Key
+        parsed_text: 可选，直接传递解析文本（优先使用）
     """
-    if file_id not in parsed_texts:
-        raise HTTPException(status_code=404, detail="文件不存在或已过期")
+    # 优先使用传入的 parsed_text，否则从缓存获取
+    text = parsed_text if parsed_text else parsed_texts.get(file_id)
 
-    text = parsed_texts[file_id]
+    if not text:
+        raise HTTPException(status_code=404, detail="文件不存在或已过期")
 
     try:
         history = json.loads(chat_history) if chat_history else []
