@@ -158,6 +158,7 @@ def find_module_in_content(content: str, module_list: list, current_idx: int) ->
     在内容中查找预设模块
     返回 (是否找到新模块, 新模块名, 新模块索引, 模块名出现位置)
     """
+    cn_nums = ['一、', '二、', '三、', '四、', '五、', '六、']
     for i in range(current_idx + 1, len(module_list)):
         module = module_list[i]
         # 匹配 【模块名】 格式
@@ -171,25 +172,31 @@ def find_module_in_content(content: str, module_list: list, current_idx: int) ->
             if marker in content:
                 pos = content.find(marker)
                 return True, module, i, pos
-        # 匹配 "1. 模块名" 或 "一、模块名" 这种格式
-        # 数字编号 (1., 2., etc.)
-        for num in [str(i + 1) + '.', '、', '，']:
+        # 匹配数字编号 (1., 2., etc.) 和中文数字编号 (一、二、三、)
+        num_markers = [str(i + 1) + '.', str(i + 1) + '. ']  # "3." 或 "3. "
+        if i < len(cn_nums):
+            num_markers.append(cn_nums[i])  # "三、"
+        for num in num_markers:
             marker = f"{num}{module}"
             if marker in content:
                 pos = content.find(marker)
                 return True, module, i, pos
-        # 中文数字编号 (一、二、三、)
-        cn_nums = ['一、', '二、', '三、', '四、', '五、', '六、']
-        if i - 1 < len(cn_nums):
-            marker = f"{cn_nums[i-1]}{module}"
+        # 中文数字编号无顿号版本
+        if i < len(cn_nums):
+            marker = f"{cn_nums[i].replace('、', '')}{module}"
             if marker in content:
                 pos = content.find(marker)
                 return True, module, i, pos
-        # 模块名 + 冒号（无括号）
-        for suffix in ['：', ':', ' - ', ' – ']:
+        # 模块名 + 冒号/suffix
+        for suffix in ['：', ':', ' -', ' –']:
             marker = f"{module}{suffix}"
             if marker in content:
                 pos = content.find(marker)
+                return True, module, i, pos
+        # **模块名** (Markdown加粗) 和 *模块名* (斜体)
+        for fmt in [f"**{module}**", f"*{module}*"]:
+            if fmt in content:
+                pos = content.find(fmt)
                 return True, module, i, pos
     return False, None, current_idx, -1
 
@@ -267,6 +274,7 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
     for i, module in enumerate(module_list):
         num_prefix = f"{i+1}. "
         cn_prefix = cn_nums[i] if i < len(cn_nums) else ""
+        cn_no_dunhao = cn_nums[i].replace('、', '') if i < len(cn_nums) else ""
         title_patterns.extend([
             f"【{module}】",
             f"【{module}】\n",
@@ -276,12 +284,16 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
             f"# {module}\n",
             f"{num_prefix}{module}",
             f"{num_prefix}{module}\n",
+            f"{i+1}.{module}",  # 无空格版本
             f"{cn_prefix}{module}",
             f"{cn_prefix}{module}\n",
+            f"{cn_no_dunhao}{module}",  # 无顿号版本
             f"{module}：",
             f"{module}:",
             f"{module} -",
             f"{module} –",
+            f"**{module}**",  # Markdown加粗
+            f"*{module}*",    # Markdown斜体
         ])
     print(f"[stream_analyze] Using modules: {module_list}")
 
@@ -343,20 +355,32 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                                             # 格式2: ## 模块名 或 # 模块名
                                             marker2 = f"## {module}"
                                             marker2b = f"# {module}"
-                                            # 格式3: 1. 模块名 (数字编号)
+                                            # 格式3: 1. 模块名 (数字编号) - 编号从1开始，与模块顺序对应
                                             marker3 = f"{i+1}. {module}"
+                                            # 格式3b: 1.模块名 (无空格)
+                                            marker3b = f"{i+1}.{module}"
                                             # 格式4: 中文数字编号 (一、二、三、)
                                             marker4 = f"{cn_nums[i]}{module}" if i < len(cn_nums) else None
+                                            # 格式4b: 中文数字编号无顿号
+                                            marker4b = f"{cn_nums[i].replace('、', '')}{module}" if i < len(cn_nums) else None
                                             # 格式5: 模块名 + 冒号/suffix
                                             marker5 = f"{module}："
                                             marker5b = f"{module}:"
                                             marker5c = f"{module} -"
                                             marker5d = f"{module} –"
+                                            # 格式6: **模块名** (Markdown加粗) 和 *模块名* (斜体)
+                                            marker6 = f"**{module}**"
+                                            marker6b = f"*{module}*"
+                                            # 格式7: 无编号的纯标题 (当模块名单独出现)
+                                            marker7 = f"\n{module}"
+                                            marker7b = f"\n\n{module}"
 
-                                            all_markers = [marker1, marker2, marker2b, marker3]
+                                            all_markers = [marker1, marker2, marker2b, marker3, marker3b]
                                             if marker4:
                                                 all_markers.append(marker4)
-                                            all_markers.extend([marker5, marker5b, marker5c, marker5d])
+                                            if marker4b:
+                                                all_markers.append(marker4b)
+                                            all_markers.extend([marker5, marker5b, marker5c, marker5d, marker6, marker6b, marker7, marker7b])
 
                                             for marker in all_markers:
                                                 pos = remaining.find(marker)
