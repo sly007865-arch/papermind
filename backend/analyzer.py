@@ -160,14 +160,37 @@ def find_module_in_content(content: str, module_list: list, current_idx: int) ->
     """
     for i in range(current_idx + 1, len(module_list)):
         module = module_list[i]
-        # 匹配 【模块名】 或 模块名 + 标点/换行
-        if f"【{module}】" in content or f"【{module}】" in content:
-            pos = content.find(f"【{module}】")
+        # 匹配 【模块名】 格式
+        marker = f"【{module}】"
+        if marker in content:
+            pos = content.find(marker)
             return True, module, i, pos
-        # 也匹配 "1. 核心主题" 这种格式
-        if content.find(f"{i+1}. {module}") >= 0:
-            pos = content.find(f"{i+1}. {module}")
-            return True, module, i, pos
+        # 匹配 ## 模块名 或 # 模块名
+        for prefix in ['## ', '# ']:
+            marker = f"{prefix}{module}"
+            if marker in content:
+                pos = content.find(marker)
+                return True, module, i, pos
+        # 匹配 "1. 模块名" 或 "一、模块名" 这种格式
+        # 数字编号 (1., 2., etc.)
+        for num in [str(i + 1) + '.', '、', '，']:
+            marker = f"{num}{module}"
+            if marker in content:
+                pos = content.find(marker)
+                return True, module, i, pos
+        # 中文数字编号 (一、二、三、)
+        cn_nums = ['一、', '二、', '三、', '四、', '五、', '六、']
+        if i - 1 < len(cn_nums):
+            marker = f"{cn_nums[i-1]}{module}"
+            if marker in content:
+                pos = content.find(marker)
+                return True, module, i, pos
+        # 模块名 + 冒号（无括号）
+        for suffix in ['：', ':', ' - ', ' – ']:
+            marker = f"{module}{suffix}"
+            if marker in content:
+                pos = content.find(marker)
+                return True, module, i, pos
     return False, None, current_idx, -1
 
 
@@ -240,7 +263,10 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
     module_list = RESEARCH_MODULES if paper_type == "research" else REVIEW_MODULES
     # 生成所有可能的标题模式（用于清理正文）
     title_patterns = []
+    cn_nums = ['一、', '二、', '三、', '四、', '五、', '六、']
     for i, module in enumerate(module_list):
+        num_prefix = f"{i+1}. "
+        cn_prefix = cn_nums[i] if i < len(cn_nums) else ""
         title_patterns.extend([
             f"【{module}】",
             f"【{module}】\n",
@@ -248,10 +274,14 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
             f"## {module}\n",
             f"# {module}",
             f"# {module}\n",
-            f"{i+1}. {module}",
-            f"{i+1}. {module}\n",
-            f"{module}：",  # 模块名+冒号
-            f"{module}:",  # 模块名+英文冒号
+            f"{num_prefix}{module}",
+            f"{num_prefix}{module}\n",
+            f"{cn_prefix}{module}",
+            f"{cn_prefix}{module}\n",
+            f"{module}：",
+            f"{module}:",
+            f"{module} -",
+            f"{module} –",
         ])
     print(f"[stream_analyze] Using modules: {module_list}")
 
@@ -296,6 +326,7 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
 
                                     # 处理每个chunk：检测模块标记，并分配内容
                                     remaining = content
+                                    print(f"[stream_analyze] New chunk, remaining: {remaining[:80]}...")
                                     while remaining:
                                         # 查找下一个模块标记（支持多种格式）
                                         next_module_idx = -1
@@ -304,6 +335,7 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                                         next_marker_len = 0
 
                                         # 支持的标记格式
+                                        cn_nums = ['一、', '二、', '三、', '四、', '五、', '六、']
                                         for i in range(current_module_idx + 1, len(module_list)):
                                             module = module_list[i]
                                             # 格式1: 【模块名】
@@ -313,8 +345,20 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                                             marker2b = f"# {module}"
                                             # 格式3: 1. 模块名 (数字编号)
                                             marker3 = f"{i+1}. {module}"
+                                            # 格式4: 中文数字编号 (一、二、三、)
+                                            marker4 = f"{cn_nums[i]}{module}" if i < len(cn_nums) else None
+                                            # 格式5: 模块名 + 冒号/suffix
+                                            marker5 = f"{module}："
+                                            marker5b = f"{module}:"
+                                            marker5c = f"{module} -"
+                                            marker5d = f"{module} –"
 
-                                            for marker in [marker1, marker2, marker2b, marker3]:
+                                            all_markers = [marker1, marker2, marker2b, marker3]
+                                            if marker4:
+                                                all_markers.append(marker4)
+                                            all_markers.extend([marker5, marker5b, marker5c, marker5d])
+
+                                            for marker in all_markers:
                                                 pos = remaining.find(marker)
                                                 if pos != -1 and pos < next_pos:
                                                     next_pos = pos
