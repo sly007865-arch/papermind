@@ -40,19 +40,20 @@ const modules = computed(() => {
 
   if (props.paperType === 'research') {
     return [
-      { key: '摘要', label: '摘要' },
-      { key: '引言', label: '引言' },
-      { key: '创新点', label: '创新点' },
-      { key: '实验步骤', label: '实验步骤' },
-      { key: '实验结果', label: '实验结果' },
-      { key: '结论', label: '结论' }
+      { key: '核心洞察', label: '核心洞察' },
+      { key: '概念对齐与术语表', label: '概念对齐与术语表' },
+      { key: '研究动机与问题定义', label: '研究动机与问题定义' },
+      { key: '核心方法论重构', label: '核心方法论重构' },
+      { key: '实验设计与实证数据', label: '实验设计与实证数据' },
+      { key: '局限性与科研启发', label: '局限性与科研启发' }
     ]
   } else if (props.paperType === 'review') {
     return [
-      { key: '核心主题', label: '核心主题' },
-      { key: '发展脉络', label: '发展脉络' },
-      { key: '当前挑战', label: '当前挑战' },
-      { key: '未来展望', label: '未来展望' }
+      { key: '综述边界与核心议题', label: '综述边界与核心议题' },
+      { key: '领域发展脉络图', label: '领域发展脉络图' },
+      { key: '核心分类学与流派对比', label: '核心分类学与流派对比' },
+      { key: '当前核心挑战与瓶颈', label: '当前核心挑战与瓶颈' },
+      { key: '黄金研究方向研判', label: '黄金研究方向研判' }
     ]
   }
   return []

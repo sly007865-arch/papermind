@@ -20,17 +20,18 @@ const md = new MarkdownIt({
 // 模块标题到图标的映射
 const moduleIcons = {
   // 研究型论文模块
-  '摘要': 'FileText',
-  '引言': 'BookOpen',
-  '创新点': 'Lightbulb',
-  '实验步骤': 'FlaskConical',
-  '实验结果': 'BarChart3',
-  '结论': 'Flag',
+  '核心洞察': 'FileText',
+  '概念对齐与术语表': 'BookOpen',
+  '研究动机与问题定义': 'Lightbulb',
+  '核心方法论重构': 'FlaskConical',
+  '实验设计与实证数据': 'BarChart3',
+  '局限性与科研启发': 'Flag',
   // 综述型论文模块
-  '核心主题': 'Target',
-  '发展脉络': 'GitBranch',
-  '当前挑战': 'AlertCircle',
-  '未来展望': 'Compass',
+  '综述边界与核心议题': 'Target',
+  '领域发展脉络图': 'GitBranch',
+  '核心分类学与流派对比': 'Layers',
+  '当前核心挑战与瓶颈': 'AlertCircle',
+  '黄金研究方向研判': 'Compass',
   // 通用标题
   '背景': 'Info',
   '方法': 'Settings',
