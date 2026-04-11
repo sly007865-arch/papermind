@@ -427,29 +427,47 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                                         # 支持的标记格式
                                         cn_nums = ['一、', '二、', '三、', '四、', '五、', '六、']
 
-                                        # 首先检查 remaining 是否以"下一个模块"的编号标记开头
-                                        # 这避免了 "## 2. xxx" 被 "## xxx" 错误匹配的问题
+                                        # 首先检查 remaining 的第一行是否包含"下一个模块"的编号标记
+                                        # 例如：remaining = "## 2. 概念对齐与术语表\n内容..." 时
+                                        # 应该匹配 "2. 概念对齐与术语表" 而不是 "## 概念对齐与术语表"
                                         expected_next_idx = current_module_idx + 1
                                         if expected_next_idx < len(module_list):
                                             expected_module = module_list[expected_next_idx]
                                             num = expected_next_idx + 1
 
-                                            # 检查带编号的标记是否在 remaining 开头
+                                            # 获取 remaining 的第一行（用于精确匹配）
+                                            first_line_end = remaining.find('\n')
+                                            first_line = remaining[:first_line_end] if first_line_end != -1 else remaining
+
+                                            # 去掉 Markdown 标记，获取纯标题内容用于匹配
+                                            first_line_stripped = first_line.lstrip()
+                                            if first_line_stripped.startswith('## '):
+                                                first_line_stripped = first_line_stripped[3:]
+                                            elif first_line_stripped.startswith('# '):
+                                                first_line_stripped = first_line_stripped[2:]
+
+                                            # 检查去掉标记后的第一行是否以编号标记开头（编号在标题前）
                                             markers_for_next = [
-                                                f"{num}. {expected_module}",           # "2. 领域发展脉络图"
-                                                f"{num}.{expected_module}",             # "2.领域发展脉络图"
-                                                f"{cn_nums[expected_next_idx]}{expected_module}",  # "二、领域发展脉络图"
-                                                f"{cn_nums[expected_next_idx].replace('、', '')}{expected_module}",  # "二领域发展脉络图"
+                                                f"{num}. {expected_module}",           # "2. 概念对齐与术语表"
+                                                f"{num}.{expected_module}",             # "2.概念对齐与术语表"
+                                                f"{cn_nums[expected_next_idx]}{expected_module}",  # "二、概念对齐与术语表"
+                                                f"{cn_nums[expected_next_idx].replace('、', '')}{expected_module}",  # "二概念对齐与术语表"
                                             ]
 
                                             for marker in markers_for_next:
-                                                if remaining.startswith(marker):
-                                                    next_pos = 0
-                                                    next_module_idx = expected_next_idx
-                                                    next_module_name = expected_module
-                                                    next_marker_len = len(marker)
-                                                    print(f"[stream_analyze] Matched next module by prefix: '{marker}'")
-                                                    break
+                                                # 检查编号标记是否在去掉标记后的第一行开头
+                                                if first_line_stripped.startswith(marker):
+                                                    # 计算编号标记在 original first_line 中的位置（编号紧跟在 ## 后面）
+                                                    if first_line.lstrip().startswith('## ') or first_line.lstrip().startswith('# '):
+                                                        leading = len(first_line) - len(first_line.lstrip())
+                                                        hash_mark_pos = first_line.find('#', leading)
+                                                        if hash_mark_pos != -1:
+                                                            next_pos = hash_mark_pos
+                                                            next_module_idx = expected_next_idx
+                                                            next_module_name = expected_module
+                                                            next_marker_len = len(marker)
+                                                            print(f"[stream_analyze] Matched next module by prefix: '{marker}'")
+                                                            break
 
                                         # 如果没有匹配到编号标记，则在整个 remaining 中查找
                                         if next_module_idx == -1:
