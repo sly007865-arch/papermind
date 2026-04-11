@@ -11,9 +11,9 @@ const md = new MarkdownIt({
   xhtmlOut: false,
   breaks: false,      // 禁用自动换行
   linkify: true,      // 自动转换链接
-  typographer: true,  // 启用排版优化
+  typographer: false,  // 禁用排版优化，避免破坏代码块内容
   highlight: function (str, lang) {
-    return `<pre class="code-block"><code>${str}</code></pre>`
+    return `<pre class="code-block"><code>${md.utils.escapeHtml(str)}</code></pre>`
   }
 })
 
@@ -52,20 +52,9 @@ export function getModuleIcon(title) {
 export function renderMarkdown(content) {
   if (!content) return ''
 
-  // 预处理：保护代码块内容不被转换
-  const codeBlocks = []
-  let processed = content.replace(/```[\s\S]*?```/g, (match) => {
-    codeBlocks.push(match)
-    return `__CODE_BLOCK_${codeBlocks.length - 1}__`
-  })
-
-  // 使用 markdown-it 渲染
-  let html = md.render(processed)
-
-  // 还原代码块
-  codeBlocks.forEach((block, i) => {
-    html = html.replace(`<p>__CODE_BLOCK_${i}__</p>`, block)
-  })
+  // markdown-it 原生支持代码块，但我们需要自定义代码块渲染
+  // 使用 markdown-it 的 fence 规则来保留代码块的原始内容
+  let html = md.render(content)
 
   // 后处理
   html = filterDangerousTags(html)
