@@ -123,7 +123,7 @@ body {
 .markdown-content {
   font-family: 'Source Sans 3', 'Noto Sans SC', system-ui, sans-serif;
   font-size: 15px;
-  line-height: 1.75;
+  line-height: 1.8;
   color: var(--text-secondary);
 }
 
@@ -134,30 +134,29 @@ body {
   font-family: 'Crimson Pro', 'Noto Serif SC', Georgia, serif;
   color: var(--text-primary);
   font-weight: 600;
-  margin-top: 1.5em;
-  margin-bottom: 0.75em;
   line-height: 1.4;
   position: relative;
 }
 
 .markdown-content h2 {
   font-size: 1.4em;
-  padding-bottom: 0.4em;
+  margin: 1.5em 0 0.75em 0;
+  padding-bottom: 0.5em;
   border-bottom: 2px solid var(--primary);
-  margin-bottom: 1em;
 }
 
 .markdown-content h3 {
   font-size: 1.15em;
-  color: var(--primary);
+  margin: 1.25em 0 0.5em 0;
   padding-left: 0.75em;
   border-left: 3px solid var(--primary);
+  color: var(--primary);
 }
 
 .markdown-content h4 {
   font-size: 1em;
+  margin: 1em 0 0.5em 0;
   font-weight: 600;
-  color: var(--text-primary);
 }
 
 /* 带图标的标题 */
@@ -207,7 +206,7 @@ body {
 }
 
 .markdown-content li {
-  margin: 0.35em 0;
+  margin: 0.4em 0;
   position: relative;
   padding-left: 0.5em;
 }
@@ -220,7 +219,7 @@ body {
   content: '';
   position: absolute;
   left: -1em;
-  top: 0.65em;
+  top: 0.7em;
   width: 6px;
   height: 6px;
   background-color: var(--primary);
@@ -265,23 +264,23 @@ body {
 
 /* Blockquote 样式 - 学术卡片风格 */
 .markdown-content blockquote {
-  margin: 1em 0;
-  padding: 0.75em 1em;
+  margin: 1.25em 0;
+  padding: 1em 1.25em;
   background: linear-gradient(135deg, var(--primary-lighter) 0%, rgba(232, 238, 245, 0.5) 100%);
   border-left: 4px solid var(--primary);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 10px 10px 0;
   position: relative;
 }
 
 .markdown-content blockquote::before {
   content: '"';
   position: absolute;
-  top: -0.1em;
-  left: 0.3em;
+  top: -0.15em;
+  left: 0.35em;
   font-family: 'Crimson Pro', serif;
-  font-size: 3em;
+  font-size: 3.5em;
   color: var(--primary);
-  opacity: 0.15;
+  opacity: 0.12;
   line-height: 1;
 }
 
@@ -305,10 +304,10 @@ body {
 .markdown-content pre {
   background-color: #1e293b;
   color: #e2e8f0;
-  padding: 1em 1.2em;
-  border-radius: 8px;
+  padding: 1em 1.25em;
+  border-radius: 10px;
   overflow-x: auto;
-  margin: 1em 0;
+  margin: 1.25em 0;
   border: 1px solid #334155;
 }
 
@@ -324,7 +323,8 @@ body {
    三线表样式 (Three-line Table)
    Academic Standard Tables
    ======================================== */
-.markdown-content table {
+.markdown-content .three-line-table,
+.markdown-content table.three-line-table {
   width: 100%;
   margin: 1.5em 0;
   border-collapse: collapse;
@@ -336,56 +336,84 @@ body {
 }
 
 /* 表头样式 */
-.markdown-content thead {
+.markdown-content .three-line-table thead,
+.markdown-content table.three-line-table thead {
   background-color: #f8fafc;
 }
 
-.markdown-content th {
+.markdown-content .three-line-table th,
+.markdown-content table.three-line-table th {
   font-family: 'Crimson Pro', 'Noto Serif SC', serif;
   font-weight: 600;
   text-align: left;
-  padding: 0.75em 1em;
+  padding: 0.8em 1em;
   color: var(--text-primary);
   border-bottom: 1.5px solid var(--text-primary);
   font-size: 0.95em;
   letter-spacing: 0.02em;
 }
 
-.markdown-content th:first-child {
-  border-left: none;
-}
-
 /* 表格主体 */
-.markdown-content tbody tr {
+.markdown-content .three-line-table tbody tr,
+.markdown-content table.three-line-table tbody tr {
   border-bottom: 1px solid #e2e8f0;
+  transition: background-color 0.15s ease;
 }
 
-.markdown-content tbody tr:last-child {
+.markdown-content .three-line-table tbody tr:last-child,
+.markdown-content table.three-line-table tbody tr:last-child {
   border-bottom: none;
 }
 
-.markdown-content tbody tr:hover {
+.markdown-content .three-line-table tbody tr:hover,
+.markdown-content table.three-line-table tbody tr:hover {
   background-color: #fafbfc;
 }
 
-.markdown-content td {
-  padding: 0.6em 1em;
+.markdown-content .three-line-table td,
+.markdown-content table.three-line-table td {
+  padding: 0.65em 1em;
   vertical-align: top;
   border-bottom: 1px solid #e2e8f0;
-  border-collapse: collapse;
 }
 
 /* 移除所有垂直边框 */
-.markdown-content th,
-.markdown-content td {
+.markdown-content .three-line-table th,
+.markdown-content .three-line-table td,
+.markdown-content table.three-line-table th,
+.markdown-content table.three-line-table td {
   border-left: none;
   border-right: none;
 }
 
-/* 表头与表体之间的分隔线加粗 - 三线表特征 */
-.markdown-content thead th {
-  border-bottom-width: 2px;
-  border-bottom-color: var(--text-primary);
+/* 普通表格也应用类似样式 */
+.markdown-content table:not(.three-line-table) {
+  width: 100%;
+  margin: 1.25em 0;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.markdown-content table:not(.three-line-table) th {
+  background: var(--primary-lighter);
+  font-family: 'Crimson Pro', serif;
+  font-weight: 600;
+  text-align: left;
+  padding: 0.7em 1em;
+  color: var(--text-primary);
+  border-bottom: 2px solid var(--primary);
+}
+
+.markdown-content table:not(.three-line-table) td {
+  padding: 0.6em 1em;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.markdown-content table:not(.three-line-table) tr:last-child td {
+  border-bottom: none;
 }
 
 /* ========================================
@@ -410,4 +438,12 @@ body {
 
 .markdown-content a:hover {
   border-bottom-color: var(--primary);
+}
+
+/* ========================================
+   选中文字样式
+   ======================================== */
+::selection {
+  background: var(--primary-lighter);
+  color: var(--text-primary);
 }

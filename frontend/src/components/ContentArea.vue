@@ -76,16 +76,16 @@ function triggerFileInput() {
 </script>
 
 <template>
-  <div class="flex-1 h-full overflow-y-auto bg-gray-50 p-6">
+  <div class="flex-1 h-full overflow-y-auto bg-gray-50">
     <!-- Empty state - show upload zone -->
-    <div v-if="!hasContent && !isAnalyzing" class="h-full flex items-center justify-center">
+    <div v-if="!hasContent && !isAnalyzing" class="h-full flex items-center justify-center p-6">
       <div class="w-full max-w-lg">
         <UploadZone @file-selected="handleFileSelected" @error="(msg) => emit('error', msg)" />
       </div>
     </div>
 
     <!-- Analysis in progress -->
-    <div v-else-if="isAnalyzing" class="max-w-3xl mx-auto">
+    <div v-else-if="isAnalyzing" class="max-w-3xl mx-auto p-6">
       <!-- Header -->
       <div class="mb-6">
         <div class="flex items-center gap-3 mb-2">
@@ -125,7 +125,7 @@ function triggerFileInput() {
     </div>
 
     <!-- Analysis complete -->
-    <div v-else-if="hasContent" class="max-w-3xl mx-auto">
+    <div v-else-if="hasContent" class="max-w-3xl mx-auto p-6">
       <!-- Header -->
       <div class="mb-6 flex items-start justify-between">
         <div>

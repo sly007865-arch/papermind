@@ -1,6 +1,7 @@
 /**
  * Markdown 渲染 composable
  * 使用 markdown-it 实现学术风格的 Markdown 渲染
+ * 支持三线表、代码高亮、学术卡片等样式
  */
 import MarkdownIt from 'markdown-it'
 
@@ -8,9 +9,9 @@ import MarkdownIt from 'markdown-it'
 const md = new MarkdownIt({
   html: false,        // 禁用 HTML 标签
   xhtmlOut: false,
-  breaks: false,      // 禁用自动换行（使用 \n\n 换行）
+  breaks: false,      // 禁用自动换行
   linkify: true,      // 自动转换链接
-  typographer: true,   // 启用排版优化
+  typographer: true,  // 启用排版优化
   highlight: function (str, lang) {
     return `<pre class="code-block"><code>${str}</code></pre>`
   }
@@ -43,20 +44,101 @@ export function getModuleIcon(title) {
   return moduleIcons[title] || 'FileText'
 }
 
-// 渲染 Markdown 为 HTML
+/**
+ * 渲染 Markdown 为 HTML
+ * 包含完整的 HTML 过滤和三线表转换
+ */
 export function renderMarkdown(content) {
   if (!content) return ''
 
-  // 预处理：保护表格，确保格式正确
-  let processed = content
+  // 预处理：保护代码块内容不被转换
+  const codeBlocks = []
+  let processed = content.replace(/```[\s\S]*?```/g, (match) => {
+    codeBlocks.push(match)
+    return `__CODE_BLOCK_${codeBlocks.length - 1}__`
+  })
 
   // 使用 markdown-it 渲染
   let html = md.render(processed)
 
-  // 后处理：为标题添加图标
-  html = addIconsToHeadings(html)
+  // 还原代码块
+  codeBlocks.forEach((block, i) => {
+    html = html.replace(`<p>__CODE_BLOCK_${i}__</p>`, block)
+  })
+
+  // 后处理
+  html = filterDangerousTags(html)
+  html = convertToThreeLineTable(html)
 
   return html
+}
+
+/**
+ * 过滤危险的 HTML 标签
+ * 防止 XSS 攻击，同时移除会导致布局问题的标签
+ */
+function filterDangerousTags(html) {
+  // 危险标签列表
+  const dangerousTags = [
+    'script', 'style', 'select', 'option', 'form', 'input',
+    'button', 'iframe', 'object', 'embed', 'link', 'meta'
+  ]
+
+  let filtered = html
+
+  dangerousTags.forEach(tag => {
+    // 移除标签及其内容
+    const regex = new RegExp(`<${tag}[^>]*>[\\s\\S]*?</${tag}>`, 'gi')
+    filtered = filtered.replace(regex, '')
+    // 移除自闭合标签
+    const selfClosingRegex = new RegExp(`<${tag}[^>]*>`, 'gi')
+    filtered = filtered.replace(selfClosingRegex, '')
+  })
+
+  return filtered
+}
+
+/**
+ * 将表格转换为学术标准的三线表格式
+ */
+function convertToThreeLineTable(html) {
+  // 匹配表格的正则
+  const tableRegex = /<table>([\s\S]*?)<\/table>/g
+
+  return html.replace(tableRegex, (match, tableContent) => {
+    // 检查是否已经有三线表类名
+    if (match.includes('three-line-table')) {
+      return match
+    }
+
+    // 提取表头内容
+    const theadMatch = tableContent.match(/<thead>([\s\S]*?)<\/thead>/)
+    const tbodyMatch = tableContent.match(/<tbody>([\s\S]*?)<\/tbody>/)
+
+    let thead = theadMatch ? theadMatch[1] : ''
+    let tbody = tbodyMatch ? tbodyMatch[1] : ''
+
+    // 清理 th 和 td 中的内部表格结构
+    thead = cleanTableCells(thead)
+    tbody = cleanTableCells(tbody)
+
+    // 构建三线表
+    return `<table class="three-line-table">
+      <thead>${thead}</thead>
+      <tbody>${tbody}</tbody>
+    </table>`
+  })
+}
+
+/**
+ * 清理表格单元格中的嵌套标签
+ */
+function cleanTableCells(content) {
+  // 移除内部的小表格
+  content = content.replace(/<table[\s\S]*?<\/table>/g, '')
+  // 清理多余的段落标签
+  content = content.replace(/<p>\s*<\/p>/g, '')
+  return content
 }
 
 /**
@@ -87,7 +169,7 @@ function addIconsToHeadings(html) {
 /**
  * 获取图标的 SVG 字符串
  */
-function getIconSvg(name) {
+export function getIconSvg(name) {
   const icons = {
     'FileText': '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>',
     'BookOpen': '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',

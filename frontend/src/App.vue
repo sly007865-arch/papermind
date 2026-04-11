@@ -326,7 +326,7 @@ async function handleSendMessage(text, setStreaming) {
       </div>
 
       <!-- Right: Log Panel / Chat Panel -->
-      <div class="w-[320px] flex-shrink-0 p-4 bg-gray-50">
+      <div class="w-[480px] flex-shrink-0 p-4 bg-gray-50">
         <LogPanel
           v-if="rightPanelMode === 'log' || rightPanelMode === 'idle'"
           :logs="logs"
