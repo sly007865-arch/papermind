@@ -417,7 +417,8 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
                                     remaining = content
                                     print(f"[stream_analyze] New chunk, remaining: {remaining[:80]}...")
                                     while remaining:
-                                        # 查找下一个模块标记（支持多种格式）
+                                        # 查找下一个模块标记
+                                        # 策略：优先匹配编号对应下一个模块的标记，避免被无编号标记误导
                                         next_module_idx = -1
                                         next_module_name = None
                                         next_pos = len(remaining)
@@ -425,49 +426,76 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
 
                                         # 支持的标记格式
                                         cn_nums = ['一、', '二、', '三、', '四、', '五、', '六、']
-                                        for i in range(current_module_idx + 1, len(module_list)):
-                                            module = module_list[i]
-                                            # 格式1: 【模块名】
-                                            marker1 = f"【{module}】"
-                                            # 格式2: ## 模块名 或 # 模块名
-                                            marker2 = f"## {module}"
-                                            marker2b = f"# {module}"
-                                            # 格式3: 1. 模块名 (数字编号) - 编号从1开始，与模块顺序对应
-                                            marker3 = f"{i+1}. {module}"
-                                            # 格式3b: 1.模块名 (无空格)
-                                            marker3b = f"{i+1}.{module}"
-                                            # 格式4: 中文数字编号 (一、二、三、)
-                                            marker4 = f"{cn_nums[i]}{module}" if i < len(cn_nums) else None
-                                            # 格式4b: 中文数字编号无顿号
-                                            marker4b = f"{cn_nums[i].replace('、', '')}{module}" if i < len(cn_nums) else None
-                                            # 格式5: 模块名 + 冒号/suffix
-                                            marker5 = f"{module}："
-                                            marker5b = f"{module}:"
-                                            marker5c = f"{module} -"
-                                            marker5d = f"{module} –"
-                                            # 格式6: **模块名** (Markdown加粗) 和 *模块名* (斜体)
-                                            marker6 = f"**{module}**"
-                                            marker6b = f"*{module}*"
-                                            # 格式7: 无编号的纯标题 (当模块名单独出现)
-                                            marker7 = f"\n{module}"
-                                            marker7b = f"\n\n{module}"
 
-                                            all_markers = [marker1, marker2, marker2b, marker3, marker3b]
-                                            if marker4:
-                                                all_markers.append(marker4)
-                                            if marker4b:
-                                                all_markers.append(marker4b)
-                                            all_markers.extend([marker5, marker5b, marker5c, marker5d, marker6, marker6b, marker7, marker7b])
+                                        # 首先检查 remaining 是否以"下一个模块"的编号标记开头
+                                        # 这避免了 "## 2. xxx" 被 "## xxx" 错误匹配的问题
+                                        expected_next_idx = current_module_idx + 1
+                                        if expected_next_idx < len(module_list):
+                                            expected_module = module_list[expected_next_idx]
+                                            num = expected_next_idx + 1
 
-                                            for marker in all_markers:
-                                                pos = remaining.find(marker)
-                                                if pos != -1 and pos < next_pos:
-                                                    next_pos = pos
-                                                    next_module_idx = i
-                                                    next_module_name = module
+                                            # 检查带编号的标记是否在 remaining 开头
+                                            markers_for_next = [
+                                                f"{num}. {expected_module}",           # "2. 领域发展脉络图"
+                                                f"{num}.{expected_module}",             # "2.领域发展脉络图"
+                                                f"{cn_nums[expected_next_idx]}{expected_module}",  # "二、领域发展脉络图"
+                                                f"{cn_nums[expected_next_idx].replace('、', '')}{expected_module}",  # "二领域发展脉络图"
+                                            ]
+
+                                            for marker in markers_for_next:
+                                                if remaining.startswith(marker):
+                                                    next_pos = 0
+                                                    next_module_idx = expected_next_idx
+                                                    next_module_name = expected_module
                                                     next_marker_len = len(marker)
-                                                    print(f"[stream_analyze] Found '{marker}' at pos {pos}")
+                                                    print(f"[stream_analyze] Matched next module by prefix: '{marker}'")
                                                     break
+
+                                        # 如果没有匹配到编号标记，则在整个 remaining 中查找
+                                        if next_module_idx == -1:
+                                            for i in range(current_module_idx + 1, len(module_list)):
+                                                module = module_list[i]
+                                                # 格式1: 【模块名】
+                                                marker1 = f"【{module}】"
+                                                # 格式2: ## 模块名 或 # 模块名
+                                                marker2 = f"## {module}"
+                                                marker2b = f"# {module}"
+                                                # 格式3: 1. 模块名 (数字编号) - 编号从1开始，与模块顺序对应
+                                                marker3 = f"{i+1}. {module}"
+                                                # 格式3b: 1.模块名 (无空格)
+                                                marker3b = f"{i+1}.{module}"
+                                                # 格式4: 中文数字编号 (一、二、三、)
+                                                marker4 = f"{cn_nums[i]}{module}" if i < len(cn_nums) else None
+                                                # 格式4b: 中文数字编号无顿号
+                                                marker4b = f"{cn_nums[i].replace('、', '')}{module}" if i < len(cn_nums) else None
+                                                # 格式5: 模块名 + 冒号/suffix
+                                                marker5 = f"{module}："
+                                                marker5b = f"{module}:"
+                                                marker5c = f"{module} -"
+                                                marker5d = f"{module} –"
+                                                # 格式6: **模块名** (Markdown加粗) 和 *模块名* (斜体)
+                                                marker6 = f"**{module}**"
+                                                marker6b = f"*{module}*"
+                                                # 格式7: 无编号的纯标题 (当模块名单独出现)
+                                                marker7 = f"\n{module}"
+                                                marker7b = f"\n\n{module}"
+
+                                                all_markers = [marker1, marker2, marker2b, marker3, marker3b]
+                                                if marker4:
+                                                    all_markers.append(marker4)
+                                                if marker4b:
+                                                    all_markers.append(marker4b)
+                                                all_markers.extend([marker5, marker5b, marker5c, marker5d, marker6, marker6b, marker7, marker7b])
+
+                                                for marker in all_markers:
+                                                    pos = remaining.find(marker)
+                                                    if pos != -1 and pos < next_pos:
+                                                        next_pos = pos
+                                                        next_module_idx = i
+                                                        next_module_name = module
+                                                        next_marker_len = len(marker)
+                                                        print(f"[stream_analyze] Found '{marker}' at pos {pos}")
+                                                        break
 
                                         if next_module_idx > current_module_idx:
                                             # 找到后续模块，当前模块结束
