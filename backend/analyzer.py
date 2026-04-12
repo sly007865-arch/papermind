@@ -25,10 +25,25 @@ def truncate_text(text: str) -> str:
 
 # 文献类型判断 Prompt
 JUDGE_SYSTEM_PROMPT = """你是一个专业的学术论文分析助手。请判断以下学术论文属于哪种类型，只回答 "research" 或 "review"：
-- research（研究型）：提出新方法、新模型、新实验，有具体实验数据
-- review（综述型）：系统梳理某领域已有研究，无原创实验
 
-请直接回答类型，不要解释。"""
+【研究型 (research) 必须同时满足以下条件】：
+1. 提出了新的方法、模型、算法或理论框架
+2. 开展了实验验证、性能评估、消融分析等实证研究
+3. 在论文的方法论和实验部分有具体的数值结果、指标、数据集
+4. 通常包含 "实验" (Experiment)、"评估" (Evaluation)、"结果分析" (Results/Analysis) 等章节
+
+【综述型 (review) 必须同时满足以下条件】：
+1. 系统梳理和总结某个领域的大量已有研究
+2. 没有开展原创性实验或提出新方法
+3. 主要内容是分类、对比、总结现有方法
+4. 通常包含 "Survey"、"Review"、"Overview"、"Taxonomy" 等关键词
+
+判断方法：
+- 重点查看论文的方法论章节和实验章节，不要只看摘要和引言
+- 如果论文有 "Experiment"、"Evaluation"、"Ablation Study"、"Proposed Method"、"Our Method" 等章节，通常是研究型
+- 如果论文大量引用他人文献并进行比较分析，没有自己的实验数据，通常是综述型
+
+请直接回答 "research" 或 "review"，不要解释。"""
 
 
 # ============ 研究型论文分析 Prompt ============
@@ -291,13 +306,14 @@ async def stream_judge_type(text: str, api_key: str):
     流式判断文献类型
 
     Args:
-        text: 论文文本（前2000字）
+        text: 论文文本
         api_key: Minimax API Key
 
     Yields:
         SSE 格式的数据
     """
-    truncated = truncate_text(text[:2000])
+    # 取前 15000 字（覆盖摘要、引言、方法论开头），保留头尾各 10000 字
+    truncated = truncate_text(text[:15000] + text[-10000:] if len(text) > 25000 else text)
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         async with client.stream("POST", MINIMAX_API_URL,
