@@ -26,22 +26,37 @@ def truncate_text(text: str) -> str:
 # 文献类型判断 Prompt
 JUDGE_SYSTEM_PROMPT = """你是一个专业的学术论文分析助手。请判断以下学术论文属于哪种类型，只回答 "research" 或 "review"：
 
-【研究型 (research) 必须同时满足以下条件】：
-1. 提出了新的方法、模型、算法或理论框架
-2. 开展了实验验证、性能评估、消融分析等实证研究
-3. 在论文的方法论和实验部分有具体的数值结果、指标、数据集
-4. 通常包含 "实验" (Experiment)、"评估" (Evaluation)、"结果分析" (Results/Analysis) 等章节
+【研究型 (research) 包括以下情况】：
+A. 传统实验型研究：
+   - 提出了新的方法、模型、算法
+   - 有实验验证、性能评估、消融分析等
+   - 有具体的数值结果、指标、数据集
+   - 包含 "Experiment"、"Evaluation"、"Results"、"Ablation Study" 等章节
 
-【综述型 (review) 必须同时满足以下条件】：
-1. 系统梳理和总结某个领域的大量已有研究
+B. 案例研究型研究：
+   - 通过具体案例（case study）分析和实证研究
+   - 提出新的理论框架、概念模型或实践方法
+   - 有原创性的论点和建议
+   - 包含 "Case Study"、"Case Analysis"、"Case Example"、"Illustrative Case" 等
+
+C. 理论论证型研究：
+   - 通过逻辑论证建立新的理论或观点
+   - 有明确的论点、论据和结论
+   - 提出 "The Case for X"（X 的论证）类主题
+   - 可能是政策分析、设计指南、最佳实践框架
+
+【综述型 (review) 的特征】：
+1. 系统梳理和总结某个领域的已有研究（通常 50+ 篇文献）
 2. 没有开展原创性实验或提出新方法
 3. 主要内容是分类、对比、总结现有方法
-4. 通常包含 "Survey"、"Review"、"Overview"、"Taxonomy" 等关键词
+4. 通常标题包含 "Survey"、"Review"、"Overview"、"Taxonomy"、"Meta-Analysis"
 
-判断方法：
-- 重点查看论文的方法论章节和实验章节，不要只看摘要和引言
-- 如果论文有 "Experiment"、"Evaluation"、"Ablation Study"、"Proposed Method"、"Our Method" 等章节，通常是研究型
-- 如果论文大量引用他人文献并进行比较分析，没有自己的实验数据，通常是综述型
+【关键判断原则】：
+- 如果论文标题包含 "The Case for X"（X的论证），通常是研究型
+- 如果论文通过案例来论证自己的观点，而不是综述他人的研究，通常是研究型
+- 如果论文开篇是 "In this paper, we propose/present/introduce"，通常是研究型
+- 如果论文大量引用文献但没有自己的实证研究或案例分析，通常是综述型
+- 如果论文有 "Conclusion" 总结自己的贡献而非总结他人工作，通常是研究型
 
 请直接回答 "research" 或 "review"，不要解释。"""
 
@@ -312,8 +327,14 @@ async def stream_judge_type(text: str, api_key: str):
     Yields:
         SSE 格式的数据
     """
-    # 取前 15000 字（覆盖摘要、引言、方法论开头），保留头尾各 10000 字
-    truncated = truncate_text(text[:15000] + text[-10000:] if len(text) > 25000 else text)
+    # 论文类型判断需要覆盖：摘要、引言、方法论/框架、案例/实验部分
+    # 对于短论文（<30000字）：全部使用
+    # 对于长论文（>30000字）：头部 12000 + 尾部 15000，确保看到方法论和结论部分
+    if len(text) <= 30000:
+        truncated = text
+    else:
+        truncated = text[:12000] + text[-15000:]
+    truncated = truncate_text(truncated)
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         async with client.stream("POST", MINIMAX_API_URL,
