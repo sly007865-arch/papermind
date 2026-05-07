@@ -52,7 +52,7 @@ defineExpose({ loadHistory })
 </script>
 
 <template>
-  <div class="w-[220px] h-full bg-gray-50 border-r border-gray-100 flex flex-col">
+  <div class="w-full h-full bg-gray-50 border-r border-gray-100 flex flex-col overflow-hidden">
     <!-- Header -->
     <div class="px-4 py-3 border-b border-gray-100">
       <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wide">

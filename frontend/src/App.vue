@@ -36,6 +36,46 @@ const chatHistory = ref([])
 const currentFileId = ref(null)
 const loadedParsedText = ref('')  // 从历史记录加载的解析文本
 
+// Panel Resize State
+const leftPanelWidth = ref(parseInt(localStorage.getItem('papermind-left-width')) || 220)
+const rightPanelWidth = ref(parseInt(localStorage.getItem('papermind-right-width')) || 480)
+const isResizing = ref(false)
+const activeHandle = ref(null)
+
+// Panel Resize Methods
+function startResize(handle) {
+  isResizing.value = true
+  activeHandle.value = handle
+  document.addEventListener('mousemove', handleMouseMove)
+  document.addEventListener('mouseup', stopResize)
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+}
+
+function handleMouseMove(e) {
+  if (!isResizing.value) return
+
+  if (activeHandle.value === 'left') {
+    const newWidth = Math.max(160, Math.min(400, e.clientX))
+    leftPanelWidth.value = newWidth
+  } else if (activeHandle.value === 'right') {
+    const newWidth = Math.max(300, Math.min(700, window.innerWidth - e.clientX))
+    rightPanelWidth.value = newWidth
+  }
+}
+
+function stopResize() {
+  isResizing.value = false
+  activeHandle.value = null
+  document.removeEventListener('mousemove', handleMouseMove)
+  document.removeEventListener('mouseup', stopResize)
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  // Save to localStorage
+  localStorage.setItem('papermind-left-width', leftPanelWidth.value)
+  localStorage.setItem('papermind-right-width', rightPanelWidth.value)
+}
+
 // Computed
 const hasKeys = computed(() => {
   return !!getMinimaxKey() && !!getLlamaKey()
@@ -303,12 +343,25 @@ async function handleSendMessage(text, setStreaming) {
     <!-- Main Content -->
     <div class="flex-1 flex overflow-hidden">
       <!-- Left: History Panel -->
-      <HistoryPanel
-        ref="historyRef"
-        :current-record-id="currentRecordId"
-        @select-record="handleSelectRecord"
-        @new-upload="handleNewUpload"
-      />
+      <div
+        :style="{ width: leftPanelWidth + 'px' }"
+        class="flex-shrink-0 h-full transition-[width] duration-75"
+        :class="{ 'transition-none': isResizing }"
+      >
+        <HistoryPanel
+          ref="historyRef"
+          :current-record-id="currentRecordId"
+          @select-record="handleSelectRecord"
+          @new-upload="handleNewUpload"
+        />
+      </div>
+
+      <!-- Left Resize Handle -->
+      <div
+        class="w-1.5 flex-shrink-0 bg-gray-200 hover:bg-indigo-400 cursor-col-resize transition-colors"
+        :class="{ 'bg-indigo-400': activeHandle === 'left' }"
+        @mousedown.prevent="startResize('left')"
+      ></div>
 
       <!-- Center: Content Area -->
       <div id="content-area" class="flex-1 overflow-hidden">
@@ -320,13 +373,24 @@ async function handleSendMessage(text, setStreaming) {
           :paper-type="paperType"
           :streaming-module="streamingModule"
           @file-selected="handleFileSelected"
-                    @new-upload="handleNewUpload"
+          @new-upload="handleNewUpload"
           @error="error"
         />
       </div>
 
+      <!-- Right Resize Handle -->
+      <div
+        class="w-1.5 flex-shrink-0 bg-gray-200 hover:bg-indigo-400 cursor-col-resize transition-colors"
+        :class="{ 'bg-indigo-400': activeHandle === 'right' }"
+        @mousedown.prevent="startResize('right')"
+      ></div>
+
       <!-- Right: Log Panel / Chat Panel -->
-      <div class="w-[480px] flex-shrink-0 p-4 bg-gray-50">
+      <div
+        class="flex-shrink-0 p-4 bg-gray-50 transition-[width] duration-75 overflow-hidden"
+        :class="{ 'transition-none': isResizing }"
+        :style="{ width: rightPanelWidth + 'px' }"
+      >
         <LogPanel
           v-if="rightPanelMode === 'log' || rightPanelMode === 'idle'"
           :logs="logs"
