@@ -80,7 +80,73 @@ export async function clearAllHistory() {
   return await db.history.clear()
 }
 
-// 上传 PDF 文件
+// ============ 认证相关 ============
+
+export function getAdminPassword() {
+  return localStorage.getItem('papermind-admin-password') || ''
+}
+
+export function getGuestToken() {
+  return localStorage.getItem('papermind-guest-token') || ''
+}
+
+export function getGuestTokenInfo() {
+  const info = localStorage.getItem('papermind-guest-token-info')
+  return info ? JSON.parse(info) : null
+}
+
+export async function checkAdminStatus() {
+  const response = await fetch('/api/auth/admin/status')
+  return await response.json()
+}
+
+export async function adminLogin(password) {
+  const response = await fetch('/api/auth/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ password })
+  })
+  if (!response.ok) {
+    const data = await response.json()
+    throw new Error(data.error || '登录失败')
+  }
+  return await response.json()
+}
+
+export async function adminConfig(password, minimaxKey, llamaKey, isInitialSetup = false) {
+  const response = await fetch('/api/auth/admin/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      password,
+      minimax_key: minimaxKey,
+      llama_key: llamaKey,
+      is_initial_setup: isInitialSetup.toString()
+    })
+  })
+  if (!response.ok) {
+    const data = await response.json()
+    throw new Error(data.error || '配置失败')
+  }
+  return await response.json()
+}
+
+export async function verifyGuestToken(token) {
+  const response = await fetch('/api/auth/guest/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token })
+  })
+  if (!response.ok) {
+    const data = await response.json()
+    throw new Error(data.error || '令牌无效')
+  }
+  return await response.json()
+}
+
+// ============ 房东模式 API ============
+
+// 上传 PDF 文件（房东模式）
 export async function uploadPDF(file, llamaKey) {
   const formData = new FormData()
   formData.append('file', file)
@@ -146,4 +212,87 @@ export function streamAnalyze(fileId, minimaxKey, onLog, onContent, onDone, onEr
   }
 
   return es
+}
+
+// ============ 租客模式 API ============
+
+// 租客上传 PDF（使用房东的 API Key）
+export async function guestUpload(file) {
+  const token = getGuestToken()
+  const formData = new FormData()
+  formData.append('file', file)
+
+  const response = await fetch('/api/guest/upload', {
+    method: 'POST',
+    headers: {
+      'X-Guest-Token': token
+    },
+    body: formData
+  })
+
+  if (!response.ok) {
+    const data = await response.json()
+    throw new Error(data.error || '上传失败')
+  }
+
+  return await response.json()
+}
+
+// 租客 SSE 流式分析（使用房东的 API Key）
+export function guestStreamAnalyze(fileId, onLog, onContent, onDone, onError) {
+  const token = getGuestToken()
+  const url = `/api/analyze?file_id=${fileId}&minimax_key=unused`
+  const es = new EventSource(url, {
+    headers: { 'X-Guest-Token': token }
+  })
+
+  // 使用 fetch 方式传递 token
+  const useToken = getGuestToken()
+
+  es.onmessage = (e) => {
+    try {
+      const data = JSON.parse(e.data)
+
+      switch (data.type) {
+        case 'type':
+          onContent(data)
+          break
+        case 'module':
+          onContent(data)
+          break
+        case 'content':
+          onContent(data)
+          break
+        case 'done':
+          onDone()
+          break
+        case 'error':
+          onError(data.content || '未知错误')
+          break
+        default:
+          onLog(e.data)
+      }
+    } catch (err) {
+      onLog(e.data)
+    }
+  }
+
+  es.onerror = () => {
+    es.close()
+    onError('SSE 连接失败')
+  }
+
+  return es
+}
+
+// 获取租客状态
+export async function getGuestStatus() {
+  const token = getGuestToken()
+  const response = await fetch('/api/guest/status', {
+    headers: { 'X-Guest-Token': token }
+  })
+  if (!response.ok) {
+    throw new Error('获取状态失败')
+  }
+  return await response.json()
 }

@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, toRaw } from 'vue'
 import { Settings, FileText } from 'lucide-vue-next'
-import { getMinimaxKey, getLlamaKey, uploadPDF, streamAnalyze, saveHistoryRecord, getParsedText } from './api.js'
+import { getMinimaxKey, getLlamaKey, uploadPDF, streamAnalyze, saveHistoryRecord, getParsedText, getGuestToken, getGuestTokenInfo, checkAdminStatus, getAdminPassword } from './api.js'
 import { useToast } from './composables/useToast.js'
 import ToastContainer from './components/ToastContainer.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
@@ -9,8 +9,21 @@ import ContentArea from './components/ContentArea.vue'
 import LogPanel from './components/LogPanel.vue'
 import ChatPanel from './components/ChatPanel.vue'
 import SettingsModal from './components/SettingsModal.vue'
+import LoginPage from './components/LoginPage.vue'
+import GuestHeader from './components/GuestHeader.vue'
+import AdminDashboard from './components/AdminDashboard.vue'
 
 const { toasts, success, error, info } = useToast()
+
+// App Mode: 'login' | 'admin' | 'guest'
+const appMode = ref('login')
+
+// Admin State
+const adminPassword = ref('')
+const showAdminDashboard = ref(false)
+
+// Guest State
+const guestTokenInfo = ref({ name: '租客', remaining: 0 })
 
 // UI State
 const showSettings = ref(false)
@@ -29,12 +42,11 @@ const streamingModule = ref(null)
 
 // Logs
 const logs = ref([])
-let logTimer = null
 
 // Chat
 const chatHistory = ref([])
 const currentFileId = ref(null)
-const loadedParsedText = ref('')  // 从历史记录加载的解析文本
+const loadedParsedText = ref('')
 
 // Panel Resize State
 const leftPanelWidth = ref(parseInt(localStorage.getItem('papermind-left-width')) || 220)
@@ -71,7 +83,6 @@ function stopResize() {
   document.removeEventListener('mouseup', stopResize)
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
-  // Save to localStorage
   localStorage.setItem('papermind-left-width', leftPanelWidth.value)
   localStorage.setItem('papermind-right-width', rightPanelWidth.value)
 }
@@ -103,13 +114,31 @@ function handleSettingsSaved() {
   success('设置已保存')
 }
 
-async function handleFileSelected(file) {
-  if (!hasKeys.value) {
-    error('请先在设置中配置 API Key')
-    openSettings()
-    return
-  }
+// Login handlers
+function handleAdminLogin(data) {
+  adminPassword.value = data.password
+  appMode.value = 'admin'
+}
 
+function handleGuestLogin(data) {
+  guestTokenInfo.value = { name: data.name, remaining: data.remaining }
+  appMode.value = 'guest'
+}
+
+function handleLogout() {
+  localStorage.removeItem('papermind-guest-token')
+  localStorage.removeItem('papermind-guest-token-info')
+  localStorage.removeItem('papermind-admin-password')
+  adminPassword.value = ''
+  appMode.value = 'login'
+}
+
+function handleGuestRefresh(data) {
+  guestTokenInfo.value = { name: data.name, remaining: data.remaining }
+}
+
+// File upload handler - different for admin and guest
+async function handleFileSelected(file) {
   isAnalyzing.value = true
   paperTitle.value = file.name.replace('.pdf', '')
   paperType.value = null
@@ -123,56 +152,62 @@ async function handleFileSelected(file) {
   addLog('🔍 正在上传并解析文档...', 'info')
 
   try {
-    const llamaKey = getLlamaKey()
-    const uploadResult = await uploadPDF(file, llamaKey)
-    currentFileId.value = uploadResult.file_id
+    let uploadResult
 
-    addLog('✅ 文档解析完成', 'success')
+    if (appMode.value === 'guest') {
+      // Guest mode - use guest upload API
+      const { guestUpload } = await import('./api.js')
+      uploadResult = await guestUpload(file)
+
+      // 更新剩余额度
+      if (uploadResult.remaining !== undefined) {
+        guestTokenInfo.value.remaining = uploadResult.remaining
+      }
+
+      addLog('✅ 文档解析完成', 'success')
+      addLog(`📊 剩余额度：${uploadResult.remaining}`, 'info')
+    } else {
+      // Admin mode - use regular upload
+      const llamaKey = getLlamaKey()
+      if (!llamaKey) {
+        error('请先在设置中配置 API Key')
+        return
+      }
+      uploadResult = await uploadPDF(file, llamaKey)
+      addLog('✅ 文档解析完成', 'success')
+    }
+
+    currentFileId.value = uploadResult.file_id
     addLog('🤖 正在判断文献类型...', 'info')
 
     // Start SSE analysis
-    const minimaxKey = getMinimaxKey()
-
     streamAnalyze(
       currentFileId.value,
-      minimaxKey,
-      // onLog
-      (logMsg) => {
-        addLog(logMsg, 'info')
-      },
-      // onContent
+      getMinimaxKey() || 'unused', // Guest mode will use admin key from server
+      (logMsg) => { addLog(logMsg, 'info') },
       (data) => {
         if (data.type === 'type') {
           paperType.value = data.content
           addLog(`✅ 文献类型：${data.content === 'research' ? '研究型' : '综述型'}`, 'success')
         } else if (data.type === 'module') {
           streamingModule.value = data.content
-          if (!analysisResult.value) {
-            analysisResult.value = {}
-          }
+          if (!analysisResult.value) analysisResult.value = {}
           analysisResult.value[data.content] = ''
           addLog(`📝 开始提取：${data.content}...`, 'info')
         } else if (data.type === 'content') {
-          if (!analysisResult.value) {
-            analysisResult.value = {}
-          }
-          if (!analysisResult.value[data.module]) {
-            analysisResult.value[data.module] = ''
-          }
+          if (!analysisResult.value) analysisResult.value = {}
+          if (!analysisResult.value[data.module]) analysisResult.value[data.module] = ''
           analysisResult.value[data.module] += data.content
         } else if (data.type === 'done') {
           streamingModule.value = null
           addLog('🎉 分析完成！', 'success')
         }
       },
-      // onDone
       async () => {
         isAnalyzing.value = false
 
-        // Save to history
         if (paperTitle.value && paperType.value && analysisResult.value) {
           try {
-            // 获取解析文本
             let parsedText = ''
             try {
               parsedText = await getParsedText(currentFileId.value)
@@ -180,11 +215,10 @@ async function handleFileSelected(file) {
               console.error('Failed to get parsed text:', e)
             }
 
-            // 转换为普通对象，避免 IndexedDB 无法克隆响应式代理
             const record = {
               title: paperTitle.value,
               filename: file.name,
-              fileId: currentFileId.value,  // 保存 UUID
+              fileId: currentFileId.value,
               type: paperType.value,
               result: JSON.parse(JSON.stringify(toRaw(analysisResult.value))),
               chatHistory: [],
@@ -197,13 +231,11 @@ async function handleFileSelected(file) {
           }
         }
 
-        // Switch to chat after 3 seconds
         setTimeout(() => {
           rightPanelMode.value = 'chat'
           success('分析完成，可以开始提问了')
         }, 3000)
       },
-      // onError
       (errMsg) => {
         isAnalyzing.value = false
         addLog(`❌ 错误：${errMsg}`, 'error')
@@ -223,8 +255,8 @@ async function handleSelectRecord(record) {
   paperType.value = record.type
   analysisResult.value = record.result
   chatHistory.value = record.chatHistory || []
-  currentFileId.value = record.fileId || record.filename  // 优先使用 fileId (UUID)
-  loadedParsedText.value = record.parsedText || ''  // 保存解析文本
+  currentFileId.value = record.fileId || record.filename
+  loadedParsedText.value = record.parsedText || ''
 
   isAnalyzing.value = false
   streamingModule.value = null
@@ -245,22 +277,13 @@ function handleNewUpload() {
 
 async function handleSendMessage(text, setStreaming) {
   const minimaxKey = getMinimaxKey()
-  if (!minimaxKey) {
+  if (!minimaxKey && appMode.value === 'admin') {
     error('请先配置 Minimax API Key')
     return
   }
 
-  // Add user message
-  chatHistory.value.push({
-    role: 'user',
-    content: text
-  })
-
-  // Add placeholder for assistant
-  chatHistory.value.push({
-    role: 'assistant',
-    content: ''
-  })
+  chatHistory.value.push({ role: 'user', content: text })
+  chatHistory.value.push({ role: 'assistant', content: '' })
 
   setStreaming(true)
 
@@ -269,22 +292,25 @@ async function handleSendMessage(text, setStreaming) {
     formData.append('file_id', currentFileId.value)
     formData.append('question', text)
     formData.append('chat_history', JSON.stringify(chatHistory.value.slice(1, -1)))
-    formData.append('minimax_key', minimaxKey)
-    // 如果有从历史记录加载的解析文本，直接传递
+    formData.append('minimax_key', minimaxKey || 'unused') // Guest mode uses admin key on server
     if (loadedParsedText.value) {
       formData.append('parsed_text', loadedParsedText.value)
     }
 
+    // Add guest token header if in guest mode
+    const headers = {}
+    if (appMode.value === 'guest') {
+      headers['X-Guest-Token'] = getGuestToken()
+    }
+
     const response = await fetch('/api/chat', {
       method: 'POST',
+      headers,
       body: formData
     })
 
-    if (!response.ok) {
-      throw new Error('问答请求失败')
-    }
+    if (!response.ok) throw new Error('问答请求失败')
 
-    // Handle SSE response
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let assistantMessage = ''
@@ -294,15 +320,12 @@ async function handleSendMessage(text, setStreaming) {
       if (done) break
 
       const chunk = decoder.decode(value)
-
-      // Parse SSE data: data: xxx\n\n
       const lines = chunk.split('\n')
       for (const line of lines) {
         if (line.startsWith('data: ')) {
           const data = line.slice(6).trim()
           if (data) {
             assistantMessage += data
-            // Update the last message
             const lastMsg = chatHistory.value[chatHistory.value.length - 1]
             if (lastMsg && lastMsg.role === 'assistant') {
               lastMsg.content = assistantMessage
@@ -316,28 +339,82 @@ async function handleSendMessage(text, setStreaming) {
   } catch (e) {
     setStreaming(false)
     error(e.message)
-    // Remove failed messages
     chatHistory.value.pop()
     chatHistory.value.pop()
   }
 }
+
+// Check login status on mount
+onMounted(async () => {
+  // Check admin status
+  try {
+    const status = await checkAdminStatus()
+    if (status.is_configured) {
+      const savedPassword = localStorage.getItem('papermind-admin-password')
+      if (savedPassword) {
+        adminPassword.value = savedPassword
+        appMode.value = 'admin'
+        return
+      }
+    }
+  } catch (e) {
+    console.error('Failed to check admin status:', e)
+  }
+
+  // Check guest token
+  const guestToken = getGuestToken()
+  if (guestToken) {
+    const tokenInfo = getGuestTokenInfo()
+    if (tokenInfo) {
+      guestTokenInfo.value = tokenInfo
+      appMode.value = 'guest'
+      return
+    }
+  }
+
+  // Show login page
+  appMode.value = 'login'
+})
 </script>
 
 <template>
-  <div class="h-screen flex flex-col bg-gray-50">
+  <!-- Login Page -->
+  <LoginPage
+    v-if="appMode === 'login'"
+    @admin-login="handleAdminLogin"
+    @guest-login="handleGuestLogin"
+  />
+
+  <!-- Admin Mode -->
+  <div v-else-if="appMode === 'admin'" class="h-screen flex flex-col bg-gray-50">
     <!-- Top Navbar -->
     <header class="h-[52px] bg-white border-b border-gray-100 flex items-center justify-between px-4 flex-shrink-0">
       <div class="flex items-center gap-2">
         <FileText class="w-5 h-5 text-indigo-500" />
         <span class="font-semibold text-gray-800">PaperMind</span>
+        <span class="text-xs text-gray-400 ml-2">房东模式</span>
       </div>
-      <button
-        @click="openSettings"
-        class="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-        title="设置"
-      >
-        <Settings class="w-5 h-5 text-gray-500" />
-      </button>
+      <div class="flex items-center gap-2">
+        <button
+          @click="showAdminDashboard = true"
+          class="px-3 py-1.5 text-sm text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+        >
+          管理令牌
+        </button>
+        <button
+          @click="openSettings"
+          class="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+          title="设置"
+        >
+          <Settings class="w-5 h-5 text-gray-500" />
+        </button>
+        <button
+          @click="handleLogout"
+          class="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+        >
+          退出
+        </button>
+      </div>
     </header>
 
     <!-- Main Content -->
@@ -413,6 +490,60 @@ async function handleSendMessage(text, setStreaming) {
       @close="showSettings = false"
       @saved="handleSettingsSaved"
     />
+
+    <!-- Admin Dashboard -->
+    <AdminDashboard
+      v-if="showAdminDashboard"
+      @close="showAdminDashboard = false"
+    />
+
+    <!-- Toast Container -->
+    <ToastContainer :toasts="toasts" />
+  </div>
+
+  <!-- Guest Mode -->
+  <div v-else-if="appMode === 'guest'" class="h-screen flex flex-col bg-gray-50">
+    <!-- Guest Header -->
+    <GuestHeader
+      :token-info="guestTokenInfo"
+      @logout="handleLogout"
+      @refresh="handleGuestRefresh"
+    />
+
+    <!-- Main Content (simplified - no history panel) -->
+    <div class="flex-1 flex overflow-hidden">
+      <!-- Center: Content Area -->
+      <div id="content-area" class="flex-1 overflow-hidden">
+        <ContentArea
+          :current-record="currentRecordId"
+          :analysis-result="analysisResult"
+          :is-analyzing="isAnalyzing"
+          :paper-title="paperTitle"
+          :paper-type="paperType"
+          :streaming-module="streamingModule"
+          @file-selected="handleFileSelected"
+          @new-upload="handleNewUpload"
+          @error="error"
+        />
+      </div>
+
+      <!-- Right: Log Panel / Chat Panel -->
+      <div class="w-[400px] flex-shrink-0 p-4 bg-gray-50">
+        <LogPanel
+          v-if="rightPanelMode === 'log' || rightPanelMode === 'idle'"
+          :logs="logs"
+          :is-active="isAnalyzing"
+          class="h-full"
+        />
+        <ChatPanel
+          v-else-if="rightPanelMode === 'chat'"
+          :chat-history="chatHistory"
+          :disabled="!currentFileId"
+          @send-message="handleSendMessage"
+          class="h-full"
+        />
+      </div>
+    </div>
 
     <!-- Toast Container -->
     <ToastContainer :toasts="toasts" />
