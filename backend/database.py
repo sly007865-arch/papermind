@@ -62,6 +62,19 @@ def init_database():
         )
     """)
 
+    # 迁移：检查并添加缺失的列
+    try:
+        cursor.execute("SELECT action FROM usage_logs LIMIT 1")
+    except sqlite3.OperationalError:
+        cursor.execute("ALTER TABLE usage_logs ADD COLUMN action TEXT")
+        print("[Database] Migrated: added 'action' column to usage_logs")
+
+    try:
+        cursor.execute("SELECT created_at FROM usage_logs LIMIT 1")
+    except sqlite3.OperationalError:
+        cursor.execute("ALTER TABLE usage_logs ADD COLUMN created_at DATETIME DEFAULT CURRENT_TIMESTAMP")
+        print("[Database] Migrated: added 'created_at' column to usage_logs")
+
     conn.commit()
     conn.close()
     print(f"[Database] Initialized at {DATABASE_PATH}")
@@ -236,10 +249,18 @@ def use_token(token_id: str, action: str, file_name: str = None, ip_address: str
     """, (now, ip_address, token_id))
 
     # 记录使用日志
-    conn.execute("""
-        INSERT INTO usage_logs (token_id, action, file_name, ip_address, created_at)
-        VALUES (?, ?, ?, ?, ?)
-    """, (token_id, action, file_name, ip_address, now))
+    # 兼容旧数据库的列名 action_type/used_at
+    try:
+        conn.execute("""
+            INSERT INTO usage_logs (token_id, action, file_name, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (token_id, action, file_name, ip_address, now))
+    except (sqlite3.OperationalError, sqlite3.IntegrityError):
+        # 旧数据库使用 action_type 和 used_at
+        conn.execute("""
+            INSERT INTO usage_logs (token_id, action_type, file_name, ip_address, used_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (token_id, action, file_name, ip_address, now))
 
     conn.commit()
     new_remaining = remaining - 1

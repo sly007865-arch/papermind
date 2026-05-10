@@ -1,2 +1,15 @@
 backend/uploads/*.pdf
 backend/cache/
+
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
+
+# Local app/runtime data
+*.db
+backend/tokens.db
+
+# Local tooling and OS shortcuts
+.agents/
+.claude/plans/
+*.lnk
