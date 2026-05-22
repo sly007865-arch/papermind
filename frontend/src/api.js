@@ -1,4 +1,11 @@
 // API Key 管理
+export function withNgrokHeaders(headers = {}) {
+  return {
+    'ngrok-skip-browser-warning': 'true',
+    ...headers
+  }
+}
+
 export function getMinimaxKey() {
   return localStorage.getItem('papermind-minimax-key') || ''
 }
@@ -62,7 +69,9 @@ export async function getHistoryRecord(id) {
 
 // 获取指定 file_id 的解析文本
 export async function getParsedText(fileId) {
-  const response = await fetch(`/api/parsed-text/${fileId}`)
+  const response = await fetch(`/api/parsed-text/${fileId}`, {
+    headers: withNgrokHeaders()
+  })
   if (!response.ok) {
     throw new Error('获取解析文本失败')
   }
@@ -96,14 +105,16 @@ export function getGuestTokenInfo() {
 }
 
 export async function checkAdminStatus() {
-  const response = await fetch('/api/auth/admin/status')
+  const response = await fetch('/api/auth/admin/status', {
+    headers: withNgrokHeaders()
+  })
   return await response.json()
 }
 
 export async function adminLogin(password) {
   const response = await fetch('/api/auth/admin/login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
     body: new URLSearchParams({ password })
   })
   if (!response.ok) {
@@ -116,7 +127,7 @@ export async function adminLogin(password) {
 export async function adminConfig(password, minimaxKey, llamaKey, isInitialSetup = false) {
   const response = await fetch('/api/auth/admin/config', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
     body: new URLSearchParams({
       password,
       minimax_key: minimaxKey,
@@ -134,7 +145,7 @@ export async function adminConfig(password, minimaxKey, llamaKey, isInitialSetup
 export async function verifyGuestToken(token) {
   const response = await fetch('/api/auth/guest/verify', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
     body: new URLSearchParams({ token })
   })
   if (!response.ok) {
@@ -154,6 +165,7 @@ export async function uploadPDF(file, llamaKey) {
 
   const response = await fetch('/api/upload', {
     method: 'POST',
+    headers: withNgrokHeaders(),
     body: formData
   })
 
@@ -173,45 +185,119 @@ export async function uploadPDF(file, llamaKey) {
 // data: {"type": "done"}\n\n
 // data: {"type": "error", "content": "错误信息"}\n\n
 export function streamAnalyze(fileId, minimaxKey, onLog, onContent, onDone, onError) {
-  const es = new EventSource(`/api/analyze?file_id=${fileId}&minimax_key=${encodeURIComponent(minimaxKey)}`)
+  return streamAnalyzeFetch(fileId, minimaxKey, {}, onLog, onContent, onDone, onError)
+}
 
-  // 处理所有 data 事件
-  es.onmessage = (e) => {
-    try {
-      const data = JSON.parse(e.data)
+function handleAnalyzeMessage(rawData, onLog, onContent, onDone, onError) {
+  try {
+    const data = JSON.parse(rawData)
 
-      switch (data.type) {
-        case 'type':
-          onContent(data)  // { type: 'type', content: 'research' }
-          break
-        case 'module':
-          onContent(data)  // { type: 'module', content: '摘要' }
-          break
-        case 'content':
-          onContent(data)  // { type: 'content', module: '摘要', content: '...' }
-          break
-        case 'done':
-          onDone()
-          break
-        case 'error':
-          onError(data.content || '未知错误')
-          break
-        default:
-          // 未知类型，当作日志处理
-          onLog(e.data)
-      }
-    } catch (err) {
-      // JSON 解析失败，当作日志处理
-      onLog(e.data)
+    switch (data.type) {
+      case 'type':
+        onContent(data)
+        return false
+      case 'module':
+        onContent(data)
+        return false
+      case 'content':
+        onContent(data)
+        return false
+      case 'done':
+        onDone()
+        return true
+      case 'error':
+        onError(data.content || '未知错误')
+        return true
+      default:
+        onLog(rawData)
+        return false
+    }
+  } catch (err) {
+    onLog(rawData)
+    return false
+  }
+}
+
+function consumeSSEBuffer(buffer, onMessage) {
+  const events = buffer.split(/\r?\n\r?\n/)
+  const pending = events.pop() || ''
+
+  for (const event of events) {
+    const data = event
+      .split(/\r?\n/)
+      .filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).trimStart())
+      .join('\n')
+
+    if (data) {
+      onMessage(data)
     }
   }
 
-  es.onerror = () => {
-    es.close()
-    onError('SSE 连接失败')
-  }
+  return pending
+}
 
-  return es
+function streamAnalyzeFetch(fileId, minimaxKey, headers, onLog, onContent, onDone, onError) {
+  const url = `/api/analyze?file_id=${fileId}&minimax_key=${encodeURIComponent(minimaxKey)}`
+  const controller = new AbortController()
+
+  fetch(url, {
+    headers: withNgrokHeaders(headers),
+    signal: controller.signal
+  }).then(async response => {
+    if (!response.ok) {
+      let message = `分析请求失败：${response.status}`
+      try {
+        const data = await response.json()
+        message = data.error || data.detail || message
+      } catch {
+        const text = await response.text()
+        if (text) message = text
+      }
+      onError(message)
+      return
+    }
+
+    const reader = response.body?.getReader()
+    if (!reader) {
+      onError('浏览器不支持流式读取响应')
+      return
+    }
+
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let closed = false
+
+    while (!closed) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+      buffer = consumeSSEBuffer(buffer, data => {
+        closed = handleAnalyzeMessage(data, onLog, onContent, onDone, onError)
+        if (closed) {
+          controller.abort()
+        }
+      })
+    }
+
+    buffer += decoder.decode()
+    if (!closed && buffer.trim()) {
+      consumeSSEBuffer(`${buffer}\n\n`, data => {
+        closed = handleAnalyzeMessage(data, onLog, onContent, onDone, onError)
+      })
+    }
+  }).catch(err => {
+    if (err.name !== 'AbortError') {
+      onError(err.message || 'SSE 连接失败')
+    }
+  })
+
+  return {
+    close() {
+      controller.abort()
+    }
+  }
 }
 
 // ============ 租客模式 API ============
@@ -224,9 +310,9 @@ export async function guestUpload(file) {
 
   const response = await fetch('/api/guest/upload', {
     method: 'POST',
-    headers: {
+    headers: withNgrokHeaders({
       'X-Guest-Token': token
-    },
+    }),
     body: formData
   })
 
@@ -241,55 +327,14 @@ export async function guestUpload(file) {
 // 租客 SSE 流式分析（使用房东的 API Key）
 export function guestStreamAnalyze(fileId, onLog, onContent, onDone, onError) {
   const token = getGuestToken()
-  const url = `/api/analyze?file_id=${fileId}&minimax_key=unused`
-  const es = new EventSource(url, {
-    headers: { 'X-Guest-Token': token }
-  })
-
-  // 使用 fetch 方式传递 token
-  const useToken = getGuestToken()
-
-  es.onmessage = (e) => {
-    try {
-      const data = JSON.parse(e.data)
-
-      switch (data.type) {
-        case 'type':
-          onContent(data)
-          break
-        case 'module':
-          onContent(data)
-          break
-        case 'content':
-          onContent(data)
-          break
-        case 'done':
-          onDone()
-          break
-        case 'error':
-          onError(data.content || '未知错误')
-          break
-        default:
-          onLog(e.data)
-      }
-    } catch (err) {
-      onLog(e.data)
-    }
-  }
-
-  es.onerror = () => {
-    es.close()
-    onError('SSE 连接失败')
-  }
-
-  return es
+  return streamAnalyzeFetch(fileId, 'unused', { 'X-Guest-Token': token }, onLog, onContent, onDone, onError)
 }
 
 // 获取租客状态
 export async function getGuestStatus() {
   const token = getGuestToken()
   const response = await fetch('/api/guest/status', {
-    headers: { 'X-Guest-Token': token }
+    headers: withNgrokHeaders({ 'X-Guest-Token': token })
   })
   if (!response.ok) {
     throw new Error('获取状态失败')

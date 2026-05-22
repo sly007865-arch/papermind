@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { Home, User, Key, Eye, EyeOff } from 'lucide-vue-next'
+import { withNgrokHeaders } from '../api.js'
 
 const emit = defineEmits(['admin-login', 'guest-login'])
 
@@ -57,7 +58,7 @@ async function handleAdminLogin() {
     try {
       const response = await fetch('/api/auth/admin/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
         body: new URLSearchParams({
           password: initialPassword.value,
           minimax_key: initialMinimaxKey.value,
@@ -86,7 +87,9 @@ async function handleAdminLogin() {
   // 验证管理员密码
   loading.value = true
   try {
-    const response = await fetch('/api/auth/admin/status')
+    const response = await fetch('/api/auth/admin/status', {
+      headers: withNgrokHeaders()
+    })
     const data = await response.json()
 
     if (!data.is_configured) {
@@ -99,7 +102,7 @@ async function handleAdminLogin() {
     // 验证密码
     const loginResponse = await fetch('/api/auth/admin/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
       body: new URLSearchParams({ password: adminPassword.value })
     })
 
@@ -129,7 +132,7 @@ async function handleGuestLogin() {
   try {
     const response = await fetch('/api/auth/guest/verify', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
       body: new URLSearchParams({ token: guestToken.value.toUpperCase() })
     })
 

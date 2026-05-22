@@ -398,6 +398,11 @@ async def stream_judge_type(text: str, api_key: str):
                 ]
             }
         ) as response:
+            if response.status_code >= 400:
+                body = await response.aread()
+                message = body.decode("utf-8", errors="ignore")[:500]
+                raise Exception(f"MiniMax API 请求失败 ({response.status_code}): {message}")
+
             full_content = ""
             async for line in response.aiter_lines():
                 if line.startswith("data:"):
@@ -474,6 +479,11 @@ async def stream_analyze(text: str, paper_type: str, api_key: str):
             }
         ) as response:
             print(f"[stream_analyze] Response status: {response.status_code}")
+            if response.status_code >= 400:
+                body = await response.aread()
+                message = body.decode("utf-8", errors="ignore")[:500]
+                raise Exception(f"MiniMax API 请求失败 ({response.status_code}): {message}")
+
             current_module_idx = 0  # 从第一个模块开始
             current_module = module_list[0]
             module_contents = {m: "" for m in module_list}  # 各模块内容
@@ -681,6 +691,11 @@ async def stream_chat(text: str, question: str, chat_history: list, api_key: str
                 "messages": messages
             }
         ) as response:
+            if response.status_code >= 400:
+                body = await response.aread()
+                message = body.decode("utf-8", errors="ignore")[:500]
+                raise Exception(f"MiniMax API 请求失败 ({response.status_code}): {message}")
+
             async for line in response.aiter_lines():
                 if line.startswith("data:"):
                     data = line[5:].strip()

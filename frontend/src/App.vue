@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, toRaw } from 'vue'
 import { Settings, FileText } from 'lucide-vue-next'
-import { getMinimaxKey, getLlamaKey, uploadPDF, streamAnalyze, saveHistoryRecord, getParsedText, getGuestToken, getGuestTokenInfo, checkAdminStatus, getAdminPassword } from './api.js'
+import { getMinimaxKey, getLlamaKey, uploadPDF, guestUpload, streamAnalyze, guestStreamAnalyze, saveHistoryRecord, getParsedText, getGuestToken, getGuestTokenInfo, checkAdminStatus, withNgrokHeaders } from './api.js'
 import { useToast } from './composables/useToast.js'
 import ToastContainer from './components/ToastContainer.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
@@ -156,7 +156,6 @@ async function handleFileSelected(file) {
 
     if (appMode.value === 'guest') {
       // Guest mode - use guest upload API
-      const { guestUpload } = await import('./api.js')
       uploadResult = await guestUpload(file)
 
       // 更新剩余额度
@@ -181,9 +180,12 @@ async function handleFileSelected(file) {
     addLog('🤖 正在判断文献类型...', 'info')
 
     // Start SSE analysis
-    streamAnalyze(
+    const startAnalysisStream = appMode.value === 'guest'
+      ? (fileId, onLog, onContent, onDone, onError) => guestStreamAnalyze(fileId, onLog, onContent, onDone, onError)
+      : (fileId, onLog, onContent, onDone, onError) => streamAnalyze(fileId, getMinimaxKey(), onLog, onContent, onDone, onError)
+
+    startAnalysisStream(
       currentFileId.value,
-      getMinimaxKey() || 'unused', // Guest mode will use admin key from server
       (logMsg) => { addLog(logMsg, 'info') },
       (data) => {
         if (data.type === 'type') {
@@ -298,7 +300,7 @@ async function handleSendMessage(text, setStreaming) {
     }
 
     // Add guest token header if in guest mode
-    const headers = {}
+    const headers = withNgrokHeaders()
     if (appMode.value === 'guest') {
       headers['X-Guest-Token'] = getGuestToken()
     }

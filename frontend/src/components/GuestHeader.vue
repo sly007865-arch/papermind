@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { Settings, User, RefreshCw } from 'lucide-vue-next'
+import { withNgrokHeaders } from '../api.js'
 
 const props = defineProps({
   tokenInfo: {
@@ -17,9 +18,9 @@ async function handleRefresh() {
   loading.value = true
   try {
     const response = await fetch('/api/guest/status', {
-      headers: {
+      headers: withNgrokHeaders({
         'X-Guest-Token': localStorage.getItem('papermind-guest-token') || ''
-      }
+      })
     })
     if (response.ok) {
       const data = await response.json()

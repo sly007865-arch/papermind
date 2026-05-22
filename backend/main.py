@@ -24,6 +24,7 @@ app = FastAPI(title="PaperMind API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origin_regex=r"https://.*\.ngrok-free\.dev",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -445,9 +446,15 @@ async def analyze(
     """SSE 流式分析论文"""
     # 如果是租客模式，使用房东的 API Key
     if x_guest_token:
+        valid, error, token_data = database.verify_guest_token(x_guest_token)
+        if not valid:
+            return JSONResponse({"error": error}, status_code=403)
+
         admin_minimax_key, _ = auth.get_admin_keys()
-        if admin_minimax_key:
-            minimax_key = admin_minimax_key
+        if not admin_minimax_key:
+            return JSONResponse({"error": "房东未配置 Minimax API Key"}, status_code=500)
+
+        minimax_key = admin_minimax_key
 
     if file_id not in parsed_texts:
         raise HTTPException(status_code=404, detail="文件不存在或已过期")

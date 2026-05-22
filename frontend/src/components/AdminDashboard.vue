@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { Plus, Edit2, Trash2, RefreshCw, ChevronRight, Clock } from 'lucide-vue-next'
+import { withNgrokHeaders } from '../api.js'
 
 const emit = defineEmits(['close'])
 
@@ -18,9 +19,9 @@ const formMaxUses = ref(3)
 // 获取 admin password
 const adminPassword = localStorage.getItem('papermind-admin-password') || ''
 
-const headers = {
+const headers = withNgrokHeaders({
   'X-Admin-Password': adminPassword
-}
+})
 
 async function loadTokens() {
   loading.value = true

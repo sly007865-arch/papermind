@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(npm create:*)"
+      "Bash(npm create:*)",
+      "Bash(git add *)"
     ]
   }
 }
