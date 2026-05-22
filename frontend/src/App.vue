@@ -589,8 +589,29 @@ onMounted(async () => {
       @refresh="handleGuestRefresh"
     />
 
-    <!-- Main Content (simplified - no history panel) -->
+    <!-- Main Content -->
     <div class="flex-1 flex overflow-hidden">
+      <!-- Left: History Panel -->
+      <div
+        :style="{ width: leftPanelWidth + 'px' }"
+        class="flex-shrink-0 h-full transition-[width] duration-75"
+        :class="{ 'transition-none': isResizing }"
+      >
+        <HistoryPanel
+          ref="historyRef"
+          :current-record-id="currentRecordId"
+          @select-record="handleSelectRecord"
+          @new-upload="handleNewUpload"
+        />
+      </div>
+
+      <!-- Left Resize Handle -->
+      <div
+        class="w-1.5 flex-shrink-0 bg-gray-200 hover:bg-indigo-400 cursor-col-resize transition-colors"
+        :class="{ 'bg-indigo-400': activeHandle === 'left' }"
+        @mousedown.prevent="startResize('left')"
+      ></div>
+
       <!-- Center: Content Area -->
       <div id="content-area" class="flex-1 overflow-hidden">
         <ContentArea

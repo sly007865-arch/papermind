@@ -8,6 +8,12 @@ __pycache__/
 # Local app/runtime data
 *.db
 backend/tokens.db
+.env
+.env.local
+backend/.env
+backend/.env.local
+frontend/.env
+frontend/.env.local
 
 # Local tooling and OS shortcuts
 .agents/
