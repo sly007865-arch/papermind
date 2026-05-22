@@ -1,5 +1,6 @@
 // API Key 管理
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+const DEFAULT_API_BASE_URL = 'https://papermind-backend-73st.onrender.com'
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL).replace(/\/$/, '')
 
 export function apiUrl(path) {
   if (!API_BASE_URL) return path
@@ -11,6 +12,22 @@ export function withNgrokHeaders(headers = {}) {
     'ngrok-skip-browser-warning': 'true',
     ...headers
   }
+}
+
+async function parseResponsePayload(response) {
+  const text = await response.text()
+  if (!text) return {}
+
+  try {
+    return JSON.parse(text)
+  } catch {
+    return { message: text }
+  }
+}
+
+async function responseError(response, fallback) {
+  const data = await parseResponsePayload(response)
+  return new Error(data.error || data.detail || data.message || `${fallback}（HTTP ${response.status}）`)
 }
 
 export function getMinimaxKey() {
@@ -86,9 +103,9 @@ export async function getParsedText(fileId) {
     headers: withNgrokHeaders()
   })
   if (!response.ok) {
-    throw new Error('获取解析文本失败')
+    throw await responseError(response, '获取解析文本失败')
   }
-  const data = await response.json()
+  const data = await parseResponsePayload(response)
   return data.text
 }
 
@@ -112,11 +129,10 @@ export async function translateTitle(title, minimaxKey = '', guestToken = '') {
   })
 
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}))
-    throw new Error(data.error || data.detail || '标题翻译失败')
+    throw await responseError(response, '标题翻译失败')
   }
 
-  const data = await response.json()
+  const data = await parseResponsePayload(response)
   return data.translated_title || ''
 }
 
@@ -149,7 +165,7 @@ export async function checkAdminStatus() {
   const response = await fetch(apiUrl('/api/auth/admin/status'), {
     headers: withNgrokHeaders()
   })
-  return await response.json()
+  return await parseResponsePayload(response)
 }
 
 export async function adminLogin(password) {
@@ -159,10 +175,9 @@ export async function adminLogin(password) {
     body: new URLSearchParams({ password })
   })
   if (!response.ok) {
-    const data = await response.json()
-    throw new Error(data.error || '登录失败')
+    throw await responseError(response, '登录失败')
   }
-  return await response.json()
+  return await parseResponsePayload(response)
 }
 
 export async function adminConfig(password, minimaxKey, llamaKey, isInitialSetup = false) {
@@ -177,10 +192,9 @@ export async function adminConfig(password, minimaxKey, llamaKey, isInitialSetup
     })
   })
   if (!response.ok) {
-    const data = await response.json()
-    throw new Error(data.error || '配置失败')
+    throw await responseError(response, '配置失败')
   }
-  return await response.json()
+  return await parseResponsePayload(response)
 }
 
 export async function verifyGuestToken(token) {
@@ -190,10 +204,9 @@ export async function verifyGuestToken(token) {
     body: new URLSearchParams({ token })
   })
   if (!response.ok) {
-    const data = await response.json()
-    throw new Error(data.error || '令牌无效')
+    throw await responseError(response, '令牌无效')
   }
-  return await response.json()
+  return await parseResponsePayload(response)
 }
 
 // ============ 房东模式 API ============
@@ -211,11 +224,10 @@ export async function uploadPDF(file, llamaKey) {
   })
 
   if (!response.ok) {
-    const error = await response.json()
-    throw new Error(error.detail || '上传失败')
+    throw await responseError(response, '上传失败')
   }
 
-  return await response.json()
+  return await parseResponsePayload(response)
 }
 
 // SSE 流式分析
@@ -286,14 +298,13 @@ function streamAnalyzeFetch(fileId, minimaxKey, headers, onLog, onContent, onDon
     headers: withNgrokHeaders(headers),
     signal: controller.signal
   }).then(async response => {
-    if (!response.ok) {
-      let message = `分析请求失败：${response.status}`
-      try {
-        const data = await response.json()
+  if (!response.ok) {
+    let message = `分析请求失败：${response.status}`
+    try {
+        const data = await parseResponsePayload(response)
         message = data.error || data.detail || message
-      } catch {
-        const text = await response.text()
-        if (text) message = text
+      } catch (err) {
+        message = err.message || message
       }
       onError(message)
       return
@@ -358,11 +369,10 @@ export async function guestUpload(file) {
   })
 
   if (!response.ok) {
-    const data = await response.json()
-    throw new Error(data.error || '上传失败')
+    throw await responseError(response, '上传失败')
   }
 
-  return await response.json()
+  return await parseResponsePayload(response)
 }
 
 // 租客 SSE 流式分析（使用房东的 API Key）
@@ -378,7 +388,7 @@ export async function getGuestStatus() {
     headers: withNgrokHeaders({ 'X-Guest-Token': token })
   })
   if (!response.ok) {
-    throw new Error('获取状态失败')
+    throw await responseError(response, '获取状态失败')
   }
-  return await response.json()
+  return await parseResponsePayload(response)
 }
