@@ -1,4 +1,11 @@
 // API Key 管理
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
+export function apiUrl(path) {
+  if (!API_BASE_URL) return path
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+}
+
 export function withNgrokHeaders(headers = {}) {
   return {
     'ngrok-skip-browser-warning': 'true',
@@ -52,6 +59,7 @@ export async function saveHistoryRecord(record) {
     result: record.result || {},
     chatHistory: record.chatHistory || [],
     date: new Date().toISOString(),
+    translatedTitle: String(record.translatedTitle || ''),
     parsedText: record.parsedText || ''
   }
   return await db.history.add(validRecord)
@@ -67,9 +75,14 @@ export async function getHistoryRecord(id) {
   return await db.history.get(id)
 }
 
+// 更新历史记录局部字段
+export async function updateHistoryRecord(id, changes) {
+  return await db.history.update(id, changes)
+}
+
 // 获取指定 file_id 的解析文本
 export async function getParsedText(fileId) {
-  const response = await fetch(`/api/parsed-text/${fileId}`, {
+  const response = await fetch(apiUrl(`/api/parsed-text/${fileId}`), {
     headers: withNgrokHeaders()
   })
   if (!response.ok) {
@@ -77,6 +90,34 @@ export async function getParsedText(fileId) {
   }
   const data = await response.json()
   return data.text
+}
+
+// 翻译论文标题
+export async function translateTitle(title, minimaxKey = '', guestToken = '') {
+  const normalizedTitle = String(title || '').trim()
+  if (!normalizedTitle) return ''
+
+  const formData = new FormData()
+  formData.append('title', normalizedTitle)
+  formData.append('minimax_key', minimaxKey || 'unused')
+
+  const headers = guestToken
+    ? withNgrokHeaders({ 'X-Guest-Token': guestToken })
+    : withNgrokHeaders()
+
+  const response = await fetch(apiUrl('/api/translate-title'), {
+    method: 'POST',
+    headers,
+    body: formData
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.error || data.detail || '标题翻译失败')
+  }
+
+  const data = await response.json()
+  return data.translated_title || ''
 }
 
 // 删除历史记录
@@ -105,14 +146,14 @@ export function getGuestTokenInfo() {
 }
 
 export async function checkAdminStatus() {
-  const response = await fetch('/api/auth/admin/status', {
+  const response = await fetch(apiUrl('/api/auth/admin/status'), {
     headers: withNgrokHeaders()
   })
   return await response.json()
 }
 
 export async function adminLogin(password) {
-  const response = await fetch('/api/auth/admin/login', {
+  const response = await fetch(apiUrl('/api/auth/admin/login'), {
     method: 'POST',
     headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
     body: new URLSearchParams({ password })
@@ -125,7 +166,7 @@ export async function adminLogin(password) {
 }
 
 export async function adminConfig(password, minimaxKey, llamaKey, isInitialSetup = false) {
-  const response = await fetch('/api/auth/admin/config', {
+  const response = await fetch(apiUrl('/api/auth/admin/config'), {
     method: 'POST',
     headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
     body: new URLSearchParams({
@@ -143,7 +184,7 @@ export async function adminConfig(password, minimaxKey, llamaKey, isInitialSetup
 }
 
 export async function verifyGuestToken(token) {
-  const response = await fetch('/api/auth/guest/verify', {
+  const response = await fetch(apiUrl('/api/auth/guest/verify'), {
     method: 'POST',
     headers: withNgrokHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
     body: new URLSearchParams({ token })
@@ -163,7 +204,7 @@ export async function uploadPDF(file, llamaKey) {
   formData.append('file', file)
   formData.append('llama_key', llamaKey)
 
-  const response = await fetch('/api/upload', {
+  const response = await fetch(apiUrl('/api/upload'), {
     method: 'POST',
     headers: withNgrokHeaders(),
     body: formData
@@ -238,7 +279,7 @@ function consumeSSEBuffer(buffer, onMessage) {
 }
 
 function streamAnalyzeFetch(fileId, minimaxKey, headers, onLog, onContent, onDone, onError) {
-  const url = `/api/analyze?file_id=${fileId}&minimax_key=${encodeURIComponent(minimaxKey)}`
+  const url = apiUrl(`/api/analyze?file_id=${fileId}&minimax_key=${encodeURIComponent(minimaxKey)}`)
   const controller = new AbortController()
 
   fetch(url, {
@@ -308,7 +349,7 @@ export async function guestUpload(file) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch('/api/guest/upload', {
+  const response = await fetch(apiUrl('/api/guest/upload'), {
     method: 'POST',
     headers: withNgrokHeaders({
       'X-Guest-Token': token
@@ -333,7 +374,7 @@ export function guestStreamAnalyze(fileId, onLog, onContent, onDone, onError) {
 // 获取租客状态
 export async function getGuestStatus() {
   const token = getGuestToken()
-  const response = await fetch('/api/guest/status', {
+  const response = await fetch(apiUrl('/api/guest/status'), {
     headers: withNgrokHeaders({ 'X-Guest-Token': token })
   })
   if (!response.ok) {

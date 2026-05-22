@@ -23,6 +23,77 @@ def truncate_text(text: str) -> str:
     return f"{head}\n\n[... 内容截断 ...]\n\n{tail}"
 
 
+def _extract_completion_content(payload: dict) -> str:
+    """兼容 MiniMax 非流式响应里的常见 content 位置。"""
+    choices = payload.get("choices") or []
+    if choices:
+        choice = choices[0] or {}
+        message = choice.get("message") or {}
+        if isinstance(message, dict):
+            content = message.get("content")
+            if content:
+                return content
+        elif isinstance(message, str):
+            return message
+        for key in ("text", "content"):
+            if choice.get(key):
+                return choice[key]
+
+    for key in ("reply", "content"):
+        if payload.get(key):
+            return payload[key]
+
+    return ""
+
+
+def _clean_translated_title(title: str) -> str:
+    cleaned = title.strip().strip('"').strip("'").strip("“”‘’")
+    for prefix in ("中文标题：", "中文标题:", "翻译：", "翻译:"):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix):].strip()
+    return cleaned.strip().strip('"').strip("'").strip("“”‘’")
+
+
+async def translate_title(title: str, api_key: str) -> str:
+    """
+    将英文论文标题翻译成简体中文。
+    """
+    title = title.strip()
+    if not title:
+        return ""
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(
+            MINIMAX_API_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": MINIMAX_MODEL,
+                "stream": False,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "你是专业的学术论文标题翻译助手。"
+                            "请将英文论文标题翻译为简体中文，保持学术术语准确、表达自然。"
+                            "只输出中文标题，不要解释，不要添加引号。"
+                        )
+                    },
+                    {"role": "user", "content": f"英文论文标题：{title}"}
+                ]
+            }
+        )
+
+        if response.status_code >= 400:
+            message = response.text[:500]
+            raise Exception(f"MiniMax API 请求失败 ({response.status_code}): {message}")
+
+        payload = response.json()
+        return _clean_translated_title(_extract_completion_content(payload))
+
+
 # 文献类型判断 Prompt
 JUDGE_SYSTEM_PROMPT = """你是一个专业的学术论文分析助手。请判断以下学术论文属于哪种类型，只回答 "research" 或 "review"：
 

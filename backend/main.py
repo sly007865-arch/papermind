@@ -14,28 +14,41 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from typing import Optional
 
 from parser import parse_pdf
-from analyzer import stream_judge_type, stream_analyze, stream_chat, truncate_text
+from analyzer import stream_judge_type, stream_analyze, stream_chat, translate_title, truncate_text
 import database
 import auth
 
 app = FastAPI(title="PaperMind API")
 
+def get_cors_origins():
+    raw_origins = os.getenv("PAPERMIND_CORS_ORIGINS", "")
+    configured = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+    return [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        *configured
+    ]
+
+
 # CORS 配置
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_origin_regex=r"https://.*\.ngrok-free\.dev",
+    allow_origins=get_cors_origins(),
+    allow_origin_regex=os.getenv(
+        "PAPERMIND_CORS_ORIGIN_REGEX",
+        r"https://.*\.(ngrok-free\.dev|netlify\.app)"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # 上传目录
-UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
+UPLOAD_DIR = os.getenv("PAPERMIND_UPLOAD_DIR", os.path.join(os.path.dirname(__file__), "uploads"))
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # 缓存目录
-CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
+CACHE_DIR = os.getenv("PAPERMIND_CACHE_DIR", os.path.join(os.path.dirname(__file__), "cache"))
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 # 存储解析后的文本（内存中，key 为 file_id）
@@ -437,6 +450,41 @@ async def get_parsed_text(file_id: str):
     return {"text": parsed_texts[file_id]}
 
 
+@app.post("/api/translate-title")
+async def translate_paper_title(
+    title: str = Form(...),
+    minimax_key: str = Form(None),
+    x_guest_token: str = Header(None)
+):
+    """翻译论文标题为中文"""
+    title = title.strip()
+    if not title:
+        return {"translated_title": ""}
+
+    if len(title) > 500:
+        title = title[:500]
+
+    if x_guest_token:
+        valid, error, token_data = database.verify_guest_token(x_guest_token)
+        if not valid:
+            return JSONResponse({"error": error}, status_code=403)
+
+        admin_minimax_key, _ = auth.get_admin_keys()
+        if not admin_minimax_key:
+            return JSONResponse({"error": "房东未配置 Minimax API Key"}, status_code=500)
+        minimax_key = admin_minimax_key
+
+    if not minimax_key:
+        return JSONResponse({"error": "未配置 Minimax API Key"}, status_code=400)
+
+    try:
+        translated = await translate_title(title, minimax_key)
+        return {"translated_title": translated}
+    except Exception as e:
+        print(f"[TranslateTitle] ERROR: {type(e).__name__}: {e}")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
 @app.get("/api/analyze")
 async def analyze(
     file_id: str,
@@ -579,4 +627,4 @@ async def clear_cache():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))

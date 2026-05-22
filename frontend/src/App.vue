@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, toRaw } from 'vue'
 import { Settings, FileText } from 'lucide-vue-next'
-import { getMinimaxKey, getLlamaKey, uploadPDF, guestUpload, streamAnalyze, guestStreamAnalyze, saveHistoryRecord, getParsedText, getGuestToken, getGuestTokenInfo, checkAdminStatus, withNgrokHeaders } from './api.js'
+import { apiUrl, getMinimaxKey, getLlamaKey, uploadPDF, guestUpload, streamAnalyze, guestStreamAnalyze, saveHistoryRecord, updateHistoryRecord, getParsedText, translateTitle, getGuestToken, getGuestTokenInfo, checkAdminStatus, withNgrokHeaders } from './api.js'
 import { useToast } from './composables/useToast.js'
 import ToastContainer from './components/ToastContainer.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
@@ -35,10 +35,13 @@ const currentRecordId = ref(null)
 
 // Content
 const paperTitle = ref('')
+const paperTitleZh = ref('')
 const paperType = ref(null)
 const analysisResult = ref(null)
 const isAnalyzing = ref(false)
+const isTranslatingTitle = ref(false)
 const streamingModule = ref(null)
+let titleTranslationRequestId = 0
 
 // Logs
 const logs = ref([])
@@ -102,6 +105,64 @@ function addLog(message, type = 'info') {
   logs.value.push({ time, message, type })
 }
 
+function shouldTranslateTitle(title) {
+  return /[A-Za-z]/.test(title || '')
+}
+
+function normalizeTranslatedTitle(originalTitle, translatedTitle) {
+  const translated = String(translatedTitle || '').trim()
+  if (!translated) return ''
+  if (translated.toLowerCase() === String(originalTitle || '').trim().toLowerCase()) return ''
+  return translated
+}
+
+async function translateCurrentTitle(options = {}) {
+  const { recordId = null } = options
+  const title = paperTitle.value.trim()
+  const requestId = ++titleTranslationRequestId
+
+  paperTitleZh.value = ''
+  isTranslatingTitle.value = false
+
+  if (!title || !shouldTranslateTitle(title)) {
+    return ''
+  }
+
+  const minimaxKey = appMode.value === 'guest' ? 'unused' : getMinimaxKey()
+  const guestToken = appMode.value === 'guest' ? getGuestToken() : ''
+
+  if (appMode.value === 'admin' && !minimaxKey) {
+    return ''
+  }
+
+  isTranslatingTitle.value = true
+
+  try {
+    const translated = normalizeTranslatedTitle(
+      title,
+      await translateTitle(title, minimaxKey, guestToken)
+    )
+
+    if (requestId === titleTranslationRequestId && paperTitle.value.trim() === title) {
+      paperTitleZh.value = translated
+    }
+
+    if (recordId && translated) {
+      await updateHistoryRecord(recordId, { translatedTitle: translated })
+      historyRef.value?.loadHistory()
+    }
+
+    return translated
+  } catch (e) {
+    console.error('Failed to translate title:', e)
+    return ''
+  } finally {
+    if (requestId === titleTranslationRequestId) {
+      isTranslatingTitle.value = false
+    }
+  }
+}
+
 function clearLogs() {
   logs.value = []
 }
@@ -140,13 +201,16 @@ function handleGuestRefresh(data) {
 // File upload handler - different for admin and guest
 async function handleFileSelected(file) {
   isAnalyzing.value = true
-  paperTitle.value = file.name.replace('.pdf', '')
+  paperTitle.value = file.name.replace(/\.pdf$/i, '')
+  paperTitleZh.value = ''
+  isTranslatingTitle.value = false
   paperType.value = null
   analysisResult.value = null
   streamingModule.value = null
   chatHistory.value = []
   clearLogs()
   rightPanelMode.value = 'log'
+  let titleTranslationPromise = Promise.resolve('')
 
   addLog(`📄 文件接收成功：${file.name}`, 'info')
   addLog('🔍 正在上传并解析文档...', 'info')
@@ -177,6 +241,7 @@ async function handleFileSelected(file) {
     }
 
     currentFileId.value = uploadResult.file_id
+    titleTranslationPromise = translateCurrentTitle()
     addLog('🤖 正在判断文献类型...', 'info')
 
     // Start SSE analysis
@@ -219,6 +284,7 @@ async function handleFileSelected(file) {
 
             const record = {
               title: paperTitle.value,
+              translatedTitle: paperTitleZh.value || await titleTranslationPromise,
               filename: file.name,
               fileId: currentFileId.value,
               type: paperType.value,
@@ -254,6 +320,7 @@ async function handleFileSelected(file) {
 async function handleSelectRecord(record) {
   currentRecordId.value = record.id
   paperTitle.value = record.title
+  paperTitleZh.value = record.translatedTitle || ''
   paperType.value = record.type
   analysisResult.value = record.result
   chatHistory.value = record.chatHistory || []
@@ -261,18 +328,26 @@ async function handleSelectRecord(record) {
   loadedParsedText.value = record.parsedText || ''
 
   isAnalyzing.value = false
+  isTranslatingTitle.value = false
   streamingModule.value = null
   rightPanelMode.value = 'chat'
+
+  if (!paperTitleZh.value) {
+    translateCurrentTitle({ recordId: record.id })
+  }
 }
 
 function handleNewUpload() {
   currentRecordId.value = null
   paperTitle.value = ''
+  paperTitleZh.value = ''
   paperType.value = null
   analysisResult.value = null
   chatHistory.value = []
   currentFileId.value = null
   loadedParsedText.value = ''
+  isTranslatingTitle.value = false
+  titleTranslationRequestId += 1
   streamingModule.value = null
   rightPanelMode.value = 'idle'
 }
@@ -305,7 +380,7 @@ async function handleSendMessage(text, setStreaming) {
       headers['X-Guest-Token'] = getGuestToken()
     }
 
-    const response = await fetch('/api/chat', {
+    const response = await fetch(apiUrl('/api/chat'), {
       method: 'POST',
       headers,
       body: formData
@@ -449,7 +524,9 @@ onMounted(async () => {
           :analysis-result="analysisResult"
           :is-analyzing="isAnalyzing"
           :paper-title="paperTitle"
+          :paper-title-zh="paperTitleZh"
           :paper-type="paperType"
+          :is-translating-title="isTranslatingTitle"
           :streaming-module="streamingModule"
           @file-selected="handleFileSelected"
           @new-upload="handleNewUpload"
@@ -521,7 +598,9 @@ onMounted(async () => {
           :analysis-result="analysisResult"
           :is-analyzing="isAnalyzing"
           :paper-title="paperTitle"
+          :paper-title-zh="paperTitleZh"
           :paper-type="paperType"
+          :is-translating-title="isTranslatingTitle"
           :streaming-module="streamingModule"
           @file-selected="handleFileSelected"
           @new-upload="handleNewUpload"

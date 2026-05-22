@@ -11,5 +11,6 @@ backend/tokens.db
 
 # Local tooling and OS shortcuts
 .agents/
+.netlify/
 .claude/plans/
 *.lnk

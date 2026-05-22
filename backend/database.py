@@ -8,7 +8,30 @@ from datetime import datetime
 import secrets
 import string
 
-DATABASE_PATH = os.path.join(os.path.dirname(__file__), "tokens.db")
+DATABASE_PATH = os.getenv(
+    "PAPERMIND_DATABASE_PATH",
+    os.path.join(os.path.dirname(__file__), "tokens.db")
+)
+database_dir = os.path.dirname(DATABASE_PATH)
+if database_dir:
+    os.makedirs(database_dir, exist_ok=True)
+
+
+def get_env_admin_config():
+    password = os.getenv("PAPERMIND_ADMIN_PASSWORD") or os.getenv("ADMIN_PASSWORD")
+    minimax_key = os.getenv("PAPERMIND_MINIMAX_KEY") or os.getenv("MINIMAX_API_KEY")
+    llama_key = os.getenv("PAPERMIND_LLAMA_KEY") or os.getenv("LLAMA_API_KEY")
+
+    if not any([password, minimax_key, llama_key]):
+        return None
+
+    return {
+        "id": 1,
+        "password": password or "",
+        "minimax_key": minimax_key,
+        "llama_key": llama_key,
+        "updated_at": "environment"
+    }
 
 
 def get_db_connection():
@@ -93,10 +116,18 @@ def generate_token(length: int = 6) -> str:
 
 def get_admin_config():
     """获取房东配置"""
+    env_config = get_env_admin_config()
     conn = get_db_connection()
     row = conn.execute("SELECT * FROM admin_config WHERE id = 1").fetchone()
     conn.close()
-    return dict(row) if row else None
+    config = dict(row) if row else {}
+
+    if env_config:
+        for key, value in env_config.items():
+            if value not in (None, ""):
+                config[key] = value
+
+    return config or None
 
 
 def save_admin_config(password: str, minimax_key: str = None, llama_key: str = None):

@@ -21,9 +21,17 @@ const props = defineProps({
     type: String,
     default: ''
   },
+  paperTitleZh: {
+    type: String,
+    default: ''
+  },
   paperType: {
     type: String,
     default: null
+  },
+  isTranslatingTitle: {
+    type: Boolean,
+    default: false
   },
   streamingModule: {
     type: String,
@@ -89,11 +97,19 @@ function triggerFileInput() {
     <div v-else-if="isAnalyzing" class="max-w-3xl mx-auto p-6">
       <!-- Header -->
       <div class="mb-6">
-        <div class="flex items-center gap-3 mb-2">
-          <FileText class="w-5 h-5 text-indigo-500" />
-          <h1 class="text-xl font-semibold text-gray-800 truncate">
-            {{ paperTitle || '正在解析...' }}
-          </h1>
+        <div class="flex items-start gap-3 mb-3">
+          <FileText class="w-5 h-5 text-indigo-500 mt-1 flex-shrink-0" />
+          <div class="min-w-0">
+            <h1 class="text-xl font-semibold text-gray-800 leading-snug break-words">
+              {{ paperTitle || '正在解析...' }}
+            </h1>
+            <p v-if="paperTitleZh" class="mt-1 text-base font-medium text-gray-600 leading-relaxed break-words">
+              {{ paperTitleZh }}
+            </p>
+            <p v-else-if="isTranslatingTitle" class="mt-1 text-sm text-gray-400">
+              中文标题生成中...
+            </p>
+          </div>
         </div>
         <div class="flex items-center gap-3">
           <span
@@ -130,11 +146,19 @@ function triggerFileInput() {
       <!-- Header -->
       <div class="mb-6 flex items-start justify-between">
         <div>
-          <div class="flex items-center gap-3 mb-2">
-            <FileText class="w-5 h-5 text-indigo-500" />
-            <h1 class="text-xl font-semibold text-gray-800">
-              {{ paperTitle }}
-            </h1>
+          <div class="flex items-start gap-3 mb-3">
+            <FileText class="w-5 h-5 text-indigo-500 mt-1 flex-shrink-0" />
+            <div class="min-w-0">
+              <h1 class="text-xl font-semibold text-gray-800 leading-snug break-words">
+                {{ paperTitle }}
+              </h1>
+              <p v-if="paperTitleZh" class="mt-1 text-base font-medium text-gray-600 leading-relaxed break-words">
+                {{ paperTitleZh }}
+              </p>
+              <p v-else-if="isTranslatingTitle" class="mt-1 text-sm text-gray-400">
+                中文标题生成中...
+              </p>
+            </div>
           </div>
           <div class="flex items-center gap-3">
             <span
